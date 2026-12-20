@@ -1,0 +1,49 @@
+# First drive on the 2015 MacBook Pro
+
+**Goal** — Check the Mac, one wired controller and one vehicle. Use this sheet twice, first for a car and then a truck. Allow extra clearance for the trailer.
+
+## Before driving
+
+- [ ] Check the [15-inch Mid 2015 battery recall](https://support.apple.com/15-inch-macbook-pro-battery-recall) if applicable. Stop using an affected Mac pending service.
+- [ ] Record the model and macOS version. Prefer 12.7.6 on Monterey. [Bleak documents scanning issues on 12.0–12.2](https://bleak.readthedocs.io/en/stable/troubleshooting.html). Trackside adds a service filter on those releases.
+- [ ] Build a flat [MicroLoop](https://support.anki.bot/article/243-the-modular-track) with the start/finish piece, one straight opposite it and two curves at each end. Use the floor with clear space around the loop. Omit the Power Zone and jumps.
+- [ ] Keep other vehicles asleep. Close phone apps that might connect to the vehicle. Plug a DualShock 4 directly into USB using a **data** cable. Use a powered data hub later for four controllers.
+- [ ] Optionally check the physical pad with `./Demo.command --pads-only`. Verify R2, L2 and the D-pad against a simulated car. Quit before opening hardware mode.
+- [ ] Open **Trackside.command** and look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
+
+## Check one vehicle
+
+| Check | What you should see |
+| --- | --- |
+| Discovery | Within about five seconds the garage lists the vehicle. Select it with D-pad up/down. |
+| Connection | Press Cross once. Confirm the chosen vehicle flashes if supported. Wait for **Ready**, a firmware number and a plausible battery voltage. Check both trigger bars before enabling movement. |
+| First motion | Release the triggers and press Cross again. Gently squeeze R2. Compare the target with measured speed. Look for increasing report count, piece changes and a lane reading. |
+| Braking | Keep R2 lightly squeezed and press L2. The target drops to zero and the vehicle should stop. Release R2 first. |
+| Steering | Resume slowly in an interior lane. Tap left once on a straight, wait for the vehicle to settle, then tap right. Compare the actual moves with the highlighted lane. Stop if the direction is wrong. |
+| Stop and reconnect | Press Options or Space. Verify a physical stop and that R2 alone cannot restart it. Press Circle to release, then Cross to connect again. Require a separate Cross press with triggers at rest to drive. |
+| Evidence | Quit with Esc. Open **Last Report.command**. Record the file name, vehicle, firmware, observations and any issue. Repeat with the truck. |
+
+**If anything goes wrong, press Space or Options and watch every vehicle.** A car that lost its link may keep moving. Wait until all vehicles are stationary before reaching onto the track. The software has no independent hardware kill switch. A Bluetooth write, zero target or blank speed display cannot confirm a physical stop.
+
+## Troubleshooting
+
+- **No PAD** — Try a known USB data cable and a direct port. Check whether the controller appears as a USB device in System Information. Reconnect the controller and close other controller tools.
+- **No cars** — Check Bluetooth permissions and competing apps. Wake the car, remove it from its charger and scan again. If testing with multiple vehicles, use Circle to release each before rescanning.
+- **Ready but no motion or no lane fix** — Check the light flash, trigger bars, firmware number, track placement and wheel movement. Use a regular straight and repeat with a different car. Save the CSV. Firmware variants may require different commands. Avoid repeatedly applying full throttle.
+- **No fresh readings** — Piece and lane readings clear when stale. The drive test disarms after two seconds of requested movement without position data. Check the vehicle and reconnect if needed.
+- **No voltage** — Some firmware may omit battery reports. Record the symptom for comparison. Battery upgrades make a voltage-to-charge estimate unreliable, so the display uses volts.
+
+## Four-driver trial after both single-vehicle checks
+
+1. Increase from one driver to two and then four. Scan once, select different vehicles, connect them in turn and confirm each by its lights.
+2. Verify each pad individually before driving together. Test repeated braking, changes in both directions and a simultaneous stop. Repeat with one car and three trucks only after checking trailer clearance. Add one straight to each side if more room is needed.
+3. Check controller removal in the simulator first. On the physical track, start with stationary vehicles. Unplug one assigned pad and check all drivers disarm. Reconnect and verify no automatic movement.
+4. Compare per-vehicle report gaps and link losses with the single-driver tests. If one vehicle drops, swap it and repeat. Record actual behavior even if the log looks clean.
+
+| Trial | Vehicle tags / firmware | CSV file | Motion, braking and steering | Stop and reconnect | Issues |
+| --- | --- | --- | --- | --- | --- |
+| One car | | | | | |
+| One truck | | | | | |
+| Two drivers | | | | | |
+| Four cars | | | | | |
+| One car and three trucks | | | | | |

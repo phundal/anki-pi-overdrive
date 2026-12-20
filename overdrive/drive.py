@@ -1,0 +1,243 @@
+"""One serialized writer per vehicle. Never replay a queue of old throttle inputs."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import suppress
+from time import monotonic
+
+from . import protocol as wire
+from .discovery import Vehicle
+
+LOG = logging.getLogger("overdrive")
+DEAD_ZONE = 0.07
+INPUT_TIMEOUT = 0.40
+POSITION_TIMEOUT = 2.0
+LANE_AGE = 0.8
+
+
+class Drive:
+    def __init__(self, vehicle: Vehicle, fault, trace=None):
+        self.vehicle = vehicle
+        self.telemetry = wire.Telemetry(charging=vehicle.charging)
+        self.fault = fault
+        self.trace = trace
+        self.label = "Connecting"
+        self.error = ""
+        self.armed = False
+        self.ready = False
+        self.throttle = self.brake = 0.0
+        self.target = 0
+        self.request = 0
+        self.last_input = self.started = self.last_lane = 0.0
+        self.need_stop = False
+        self.closing = self.lost = False
+        self.changed = asyncio.Event()
+        self._version = asyncio.Event()
+        self._client = None
+        self._verified = False
+
+    def _report(self, kind, value):
+        if self.trace:
+            self.trace(self.vehicle.tag, kind, value)
+
+    def _notification(self, _, data):
+        now = monotonic()
+        self._report("rx", bytes(data).hex())
+        self.telemetry.feed(data, now)
+        if self.telemetry.firmware is not None:
+            self._version.set()
+        if self.armed and self.telemetry.charging:
+            self.fault(f"{self.vehicle.name} is on the charger")
+        elif self.armed and self.telemetry.on_track is False and self.target:
+            self.fault(f"{self.vehicle.name} lost the track")
+
+    def _disconnect(self, _):
+        self.lost = True
+        self._version.set()
+        self.changed.set()
+        if not self.closing:
+            self._report("lost", "disconnect")
+            self.fault(f"{self.vehicle.name} disconnected. Check its physical position.")
+
+    async def _send(self, data: bytes):
+        async with asyncio.timeout(0.6):
+            await self._client.write_gatt_char(wire.WRITE, data, response=False)
+        self._report("tx", data.hex())
+
+    async def _prepare(self):
+        service = self._client.services.get_service(wire.SERVICE)
+        if not service or not all(service.get_characteristic(u) for u in (wire.WRITE, wire.NOTIFY)):
+            raise ConnectionError("Missing Overdrive control service. No commands sent.")
+        await self._client.start_notify(wire.NOTIFY, self._notification)
+        self._verified = True
+        await self._send(wire.ENABLE)
+        await self._send(wire.offset(0))
+        self.label = "Reading firmware"
+        for _ in range(3):
+            await self._send(wire.VERSION)
+            try:
+                await asyncio.wait_for(self._version.wait(), 0.7)
+                break
+            except TimeoutError:
+                continue
+        if self.lost or self.telemetry.firmware is None:
+            raise ConnectionError("No firmware response. Rescan and retry.")
+        await self._send(wire.STOP)
+        await self._send(wire.BATTERY)
+        await self._send(wire.LIGHT_ON)
+        await asyncio.sleep(0.2)
+        await self._send(wire.LIGHT_OFF)
+        self.label = "Ready"
+        self.ready = True
+        self._report("ready", str(self.telemetry.firmware))
+
+    def sample(self, throttle: float, brake: float, now: float):
+        if self.armed and now - self.last_input > INPUT_TIMEOUT:
+            self.fault("Input stalled. Check the controller and re-arm.")
+        if self.trace and (round(throttle*100), round(brake*100)) != (
+                round(self.throttle*100), round(self.brake*100)):
+            self._report("triggers", f"R2={throttle:.2f} L2={brake:.2f}")
+        self.last_input = now
+        self.throttle, self.brake = throttle, brake
+        if not self.armed:
+            return
+        demand = max(0.0, min(1.0, (throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
+        target = 0 if brake > DEAD_ZONE else 10 * round(wire.MAX_SPEED * demand / 10)
+        if target and not self.target:
+            self.started = now
+        if target != self.target:
+            self.target = target
+            if not target:
+                self.request = 0
+            self._report("input", str(target))
+            self.changed.set()
+
+    def arm(self) -> str:
+        if not self.ready or self.lost or self.closing or self.need_stop:
+            return "Wait for the vehicle to be ready."
+        if self.telemetry.charging:
+            return "Remove the vehicle from the charger."
+        if not self.last_input or monotonic() - self.last_input > INPUT_TIMEOUT:
+            return "Waiting for a controller reading."
+        if max(self.throttle, self.brake) > DEAD_ZONE:
+            return "Release both triggers, then arm again."
+        self.armed = True
+        self.label = "Driving"
+        self._report("armed", "yes")
+        return ""
+
+    def steer(self, direction: int) -> str:
+        if not self.armed or not self.target:
+            return "Drive forward before changing lanes."
+        if direction not in (-1, 1):
+            return "Invalid direction."
+        if monotonic() - self.last_lane < 0.45 or self.request:
+            return "Wait for the lane change to finish."
+        self.request = direction
+        self.changed.set()
+        return ""
+
+    def stop(self):
+        if self.armed:
+            self._report("armed", "no")
+        self.armed = False
+        self.last_input = 0.0
+        self.target = self.request = 0
+        if self.ready:
+            self.need_stop = True
+            self.label = "Stopped"
+        self.changed.set()
+
+    def close(self):
+        self.stop()
+        self.closing = True
+
+    async def _steer(self, now):
+        direction, self.request = self.request, 0
+        pos = self.telemetry
+        if pos.lane is None or now - pos.last_position > LANE_AGE or not pos.measured:
+            self.label = "Need lane reading"
+            return
+        lane = pos.lane + direction
+        if lane not in range(4):
+            self.label = "Track edge"
+            return
+        # The vehicle's internal estimate may still say 'center'. Rebase from
+        # the most recent optical code before sending an absolute destination.
+        await self._send(wire.offset(pos.optical))
+        if self.armed and self.target and not self.closing:
+            await self._send(wire.lane_change(lane))
+            self.last_lane = now
+            self.label = "Driving"
+
+    async def _drive(self):
+        sent, last_send, last_ping, last_battery = wire.STOP, 0.0, 0.0, monotonic()
+        while not self.closing:
+            self.changed.clear()
+            now = monotonic()
+            if self.lost or not self._client.is_connected:
+                raise ConnectionError("Bluetooth link lost. Rescan to reconnect.")
+            if now - self.telemetry.last_rx > 3.0:
+                raise ConnectionError("No vehicle response. Rescan to reconnect.")
+            if self.armed and now - self.last_input > INPUT_TIMEOUT:
+                self.fault("Input timed out. Release the triggers and re-arm.")
+            if self.target and now - max(self.started, self.telemetry.last_position) > POSITION_TIMEOUT:
+                self.fault("No position reports. Check the track and vehicle.")
+            if self.need_stop:
+                await self._send(wire.STOP)
+                self.need_stop = False
+                sent = wire.STOP
+            if self.armed and not self.closing:
+                cmd = wire.speed(self.target, brake=self.brake > DEAD_ZONE)
+                if cmd != sent and (not self.target or now - last_send >= 0.045):
+                    await self._send(cmd)
+                    sent, last_send = cmd, now
+                if self.request and self.armed:
+                    await self._steer(now)
+            if self.need_stop or self.closing:
+                continue
+            if now - last_battery >= 5.0:
+                await self._send(wire.BATTERY)
+                last_battery = now
+            if self.need_stop or self.closing:
+                continue
+            if now - self.telemetry.last_rx >= 0.8 and now - last_ping >= 0.8:
+                await self._send(wire.PING)
+                last_ping = now
+            try:
+                await asyncio.wait_for(self.changed.wait(), 0.025)
+            except TimeoutError:
+                pass
+
+    async def run(self, client_factory, connect_lock: asyncio.Lock):
+        """Use the exact scanned BLEDevice. Avoid overlapping Core Bluetooth setup."""
+        try:
+            async with connect_lock:
+                if self.closing:
+                    return
+                self._client = client_factory(self.vehicle.device, disconnected_callback=self._disconnect)
+                async with asyncio.timeout(12):
+                    await self._client.connect()
+                    if not self.closing:
+                        await self._prepare()
+            await self._drive()
+        except Exception as exc:
+            self.error = str(exc) or type(exc).__name__
+            LOG.warning("%s: %s", self.vehicle.tag, self.error)
+            if not self.closing:
+                if not self.lost and self.ready:
+                    self._report("lost", self.error)
+                self.fault(self.vehicle.name + " · " + self.error)
+        finally:
+            self.close()
+            self.ready = False
+            if self._client is not None:
+                for data in (wire.STOP, wire.LIGHT_OFF, wire.DISABLE):
+                    if self._verified and self._client.is_connected:
+                        with suppress(Exception):
+                            await self._send(data)
+                with suppress(Exception):
+                    await asyncio.wait_for(self._client.disconnect(), 2)
+            self.label = "Disconnected"
+            self._report("released", self.error)

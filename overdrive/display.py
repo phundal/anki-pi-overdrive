@@ -1,0 +1,310 @@
+"""Pygame view for the drive tests. Draws no information about unrelated BLE devices."""
+from __future__ import annotations
+
+from functools import lru_cache
+from time import monotonic
+
+import pygame as pg
+
+from .protocol import MAX_SPEED
+
+SIZE = 1280, 800
+BG = "#0c1016"
+CARD = "#161c25"
+SUB = "#202935"
+BORDER = "#303b49"
+TEXT = "#f4f7fa"
+MUTED = "#a0adbd"
+DIM = "#7d8da3"
+MINT = "#63efc5"
+AMBER = "#ffca75"
+RED = "#ff796e"
+COLORS = ("#63efc5", "#8cbcff", "#ffc475", "#dfacfe")
+PAINT = ("#fb7348", "#78afff", "#fbbf41", "#5ddcba", "#d8beff", "#e76b65")
+
+
+@lru_cache(maxsize=60)
+def font(size, style):
+    families = {"mono": "menlo,dejavusansmono,monospace",
+                "big": "dincondensed,impact,dejavusans",
+                "body": "helveticaneue,arial,dejavusans",
+                "bold": "arial,dejavusans"}
+    return pg.font.Font(pg.font.match_font(families[style], bold=style == "bold"), size)
+
+
+def box(s, x, y, w, h, color, radius=12, border=0):
+    pg.draw.rect(s, color, (x, y, w, h), width=border, border_radius=radius)
+
+
+def text(s, value, x, y, size=19, color=TEXT, style="body", *, right=False, limit=None):
+    face = font(size, style)
+    value = str(value)
+    if limit and face.size(value)[0] > limit:
+        while value and face.size(value + "…")[0] > limit:
+            value = value[:-1]
+        value += "…"
+    rendered = face.render(value, True, color)
+    s.blit(rendered, (x - rendered.get_width() if right else x, y))
+    return rendered.get_width()
+
+
+def tag(s, name, x, y, color=MUTED):
+    text(s, name, x, y, 15, color, "mono")
+
+
+def emblem(s):
+    for row in range(4):
+        for col in range(4):
+            if (col + row) % 2 == 0:
+                x, y = 40 + col * 10 - row * 2, 23 + row * 9
+                pg.draw.polygon(s, MINT, [(x, y), (x + 10, y), (x + 8, y + 9), (x - 2, y + 9)])
+
+
+@lru_cache(maxsize=36)
+def vehicle_icon(color, truck, width):
+    # Original schematic, nose up. Draw at three times display resolution.
+    h = 274 if truck else 178
+    s = pg.Surface((270, h * 3), pg.SRCALPHA)
+    def rect(x, y, w, height, fill, r=2):
+        box(s, x * 3, y * 3, w * 3, height * 3, fill, r * 3)
+    def poly(coords, fill):
+        pg.draw.polygon(s, fill, [(x * 3, y * 3) for x, y in coords])
+    dark = "#0d141d"
+    glass = "#21364a"
+    for y in ([30, 86, 114, 213, 237] if truck else [36, 118]):
+        for x in (2, 78):
+            rect(x, y, 10, 24, "#07090e")
+    if truck:
+        rect(10, 9, 70, 110, dark, 8)
+        rect(9, 6, 72, 82, color, 7)
+        rect(13, 23, 64, 22, glass, 4)
+        rect(42, 23, 5, 22, dark)
+        rect(20, 53, 50, 20, "#233143", 5)
+        rect(6, 100, 78, 168, dark, 7)
+        rect(10, 101, 70, 162, color, 6)
+        rect(15, 109, 60, 146, "#354356", 4)
+        for y in range(115, 252, 9):
+            rect(19, y, 52, 3, "#47586c")
+        rect(39, 108, 12, 150, color)
+    else:
+        poly([(9, 35),(20, 12),(32, 6),(58, 6),(70, 12),(81, 35),
+              (77, 98),(82, 122),(78, 161),(60, 170),(30, 170),
+              (12, 161),(8, 122),(13, 98)], color)
+        rect(38, 7, 14, 158, "#edf6f6", 1)
+        rect(44, 7, 3, 158, color, 1)
+        for x in (18, 58):
+            for i in range(3):
+                rect(x, 35 + 5 * i, 14, 2, dark)
+        poly([(14, 63),(30, 53),(60, 53),(76, 63),(75, 130),(15, 130)], dark)
+        poly([(16, 65),(29, 56),(61, 56),(74, 65),(64, 80),(26, 80)], glass)
+        poly([(17, 65),(30, 57),(38, 57),(22, 76)], "#445b70")
+        rect(24, 82, 42, 32, color, 5)
+        rect(38, 82, 14, 32, "#f5faf9")
+        rect(44, 82, 3, 32, color, 1)
+        poly([(27, 115),(63, 115),(73, 137),(17, 137)], glass)
+        rect(5, 150, 80, 8, dark)
+    for x in (15, 60):
+        rect(x, 12 if truck else 18, 15, 6, "#fffdda")
+        rect(x, h - 14, 15, 5, "#ff4949")
+    return pg.transform.smoothscale(s, (width, round(width * h / 90)))
+
+
+def road(s, x, y, w, h, vehicle, lane, distance, color):
+    box(s, x, y, w, h, "#29323d", 5)
+    for edge in (x+3, x+w-12):
+        box(s, edge, y, 9, h, "#576575", 0)
+        for dy in range(-25 + int(distance) % 50, h, 50):
+            box(s, edge, y+max(dy, 0), 9, min(h, dy+25)-max(dy, 0), "#c1cccf", 0)
+    span = (w - 36) / 4
+    for i in range(4):
+        center = int(x + 18 + span * (i + 0.5))
+        if i == lane:
+            box(s, center-int(span/2)+2, y, int(span)-4, h, "#24423f", 0)
+        if i:
+            for dy in range(-21 + int(distance) % 39, h, 39):
+                box(s, center-int(span/2), y+max(0, dy), 2, min(h, dy+21)-max(0, dy), "#717d8a", 0)
+        text(s, i+1, center-6, y+h-36, 19, MINT if lane == i else MUTED, "mono")
+        if lane == i and vehicle:
+            icon = vehicle_icon(color, vehicle.truck, 61)
+            pos = icon.get_rect(center=(center, y+h//2-10))
+            s.blit(icon, pos)
+    if lane is None:
+        box(s, x+44, y+h//2-19, w-88, 38, BG, 7)
+        tag(s, "NO LANE FIX", x+(w-100)//2, y+h//2-9)
+
+
+def gauge(s, x, y, name, value, hue):
+    tag(s, name, x, y)
+    text(s, f"{value:.0%}", x+157, y-2, 17, hue, "mono", right=True)
+    box(s, x, y+28, 158, 8, BORDER, 4)
+    if value:
+        box(s, x, y+28, max(3, int(158*value)), 8, hue, 4)
+
+
+class Display:
+    def __init__(self):
+        self.canvas = pg.Surface(SIZE)
+        self.distance = 0.0
+        self.previous = monotonic()
+        self.buttons = []
+
+    def button(self, caption, x, y, w, action, color=SUB, ink=TEXT):
+        self.buttons.append((pg.Rect(x, y, w, 40), action))
+        box(self.canvas, x, y, w, 40, color, 8)
+        text(self.canvas, caption, x+14, y+9, 17, ink, "bold")
+
+    def hit(self, point, rect):
+        if not rect.collidepoint(point):
+            return None
+        pos = ((point[0]-rect.x)*SIZE[0]/rect.w, (point[1]-rect.y)*SIZE[1]/rect.h)
+        return next((action for area, action in self.buttons if area.collidepoint(pos)), None)
+
+    def garage(self, console, player):
+        s = self.canvas
+        box(s, 32, 98, 361, 554, CARD)
+        text(s, "Garage", 54, 118, 25, TEXT, "bold")
+        text(s, f"{len(console.cars)} FOUND", 369, 126, 15, MUTED, "mono", right=True)
+        if not console.cars:
+            for radius in (80, 54, 28):
+                pg.draw.circle(s, BORDER, (211, 308), radius, 2)
+            pg.draw.line(s, MINT, (211,308), (264,251), 3)
+            pg.draw.circle(s, MINT, (238,279), 6)
+            pg.draw.circle(s, DIM, (162,323), 4)
+            title = "Scanning…" if console.scanner else "No vehicles yet"
+            text(s, title, 65, 428, 23, TEXT, "bold")
+            text(s, "Wake a vehicle and press S", 65, 469, 19, MUTED)
+            text(s, "to scan for it nearby.", 65, 496, 19, MUTED)
+            return
+        start = max(0, min(player.cursor-5, len(console.cars)-11))
+        for row, car in enumerate(console.cars[start:start+11]):
+            idx = row+start
+            y = 165 + 43 * row
+            owner = console.owner(car)
+            chosen = idx == player.cursor
+            if chosen:
+                box(s, 44, y, 337, 40, SUB, 7)
+                box(s, 44, y+6, 4, 28, COLORS[player.number-1], 2)
+            if not player.drive:
+                self.buttons.append((pg.Rect(44, y, 337, 40), ("select", idx)))
+            icon = pg.transform.rotate(vehicle_icon(PAINT[idx%6], car.truck, 13 if car.truck else 17), -90)
+            s.blit(icon, icon.get_rect(center=(78,y+20)))
+            text(s, car.name, 111, y+8, 18, TEXT, "bold" if chosen else "body", limit=148)
+            if owner:
+                tag(s, f"P{owner.number}", 338, y+11, COLORS[owner.number-1])
+            else:
+                text(s, "DOCKED" if car.charging else car.tag, 367, y+12, 14,
+                     AMBER if car.charging else MUTED, "mono", right=True)
+
+    def details(self, c, p, now):
+        s = self.canvas
+        box(s, 413, 98, 835, 419, CARD)
+        d = p.drive
+        car = d.vehicle if d else (c.cars[p.cursor] if c.cars else None)
+        t = d.telemetry if d else None
+        fresh = t and t.last_position and now - t.last_position < 1.2
+        accent = COLORS[p.number-1]
+        measured = t.measured if t and now - t.last_rx < 1.5 and (fresh or t.measured == 0) else None
+        if measured:
+            self.distance += min(0.1, now-self.previous) * measured * .46
+        self.previous = now
+        tag(s, f"PLAYER {p.number}   /   " + ("TRUCK" if car and car.truck else "CAR" if car else "SETUP"), 440, 125, accent)
+        text(s, car.name if car else "Drive test", 438, 151, 38, TEXT, "bold", limit=365)
+        if not car:
+            lines = ["1    Connect a PS4 controller by USB.",
+                     "2    Scan with S or Triangle.",
+                     "3    Choose a vehicle with the D-pad.",
+                     "4    Press Cross to connect."]
+            for n, line in enumerate(lines):
+                text(s, line, 442, 238+n*46, 20, MUTED)
+        else:
+            label = "Not connected" if not d else ("Releasing" if d.closing else d.label)
+            text(s, label, 440, 205, 19, MINT if d and d.armed else AMBER, "bold")
+            width = text(s, "—" if measured is None else measured, 437, 235,
+                         78, TEXT, "big", limit=200)
+            tag(s, "MM/S", 447+width, 283)
+            target = d.target if d else 0
+            tag(s, f"TARGET  {target} / {MAX_SPEED}", 440, 325)
+            gauge(s, 440, 365, "R2  GAS", p.gas, accent)
+            gauge(s, 633, 365, "L2  BRAKE", p.brake, RED)
+        box(s, 440, 429, 352, 1, BORDER, 0)
+        for x, label, value in [
+            (440,"FIRMWARE", str(t.firmware) if t and t.firmware else "—"),
+            (570,"BATTERY", f"{t.mv/1000:.2f} V" if t and t.mv is not None else "—"),
+            (701,"PIECE", str(t.piece) if fresh else "—")]:
+            tag(s, label, x, 445)
+            text(s, value, x, 467, 20, TEXT, "bold")
+        tag(s, "LANE POSITION", 839, 125)
+        text(s, f"{t.reports if t else 0} REPORTS", 1221, 125, 14, MUTED, "mono", right=True)
+        road(s, 839, 165, 382, 326, car, t.lane if fresh else None,
+             self.distance, PAINT[p.cursor%6])
+
+    def slots(self, console):
+        s = self.canvas
+        for i, player in enumerate(console.players):
+            x = 413 + i * 213
+            d = player.drive
+            hue = COLORS[i] if player.pad else DIM
+            selected = console.focus == player
+            box(s, x, 535, 196, 117, CARD)
+            if selected:
+                box(s, x, 535, 196, 117, hue, 10, 2)
+            self.buttons.append((pg.Rect(x,535,196,117), ("focus",i)))
+            tag(s, f"P{i+1}", x+16, 551, hue)
+            text(s, "KEYS" if player.pad == "Keyboard" else "PAD" if player.pad else "OPEN",
+                 x+179, 551, 14, MUTED, "mono", right=True)
+            text(s, d.vehicle.name if d else ("Choose car" if player.pad else "No controller"),
+                 x+16, 580, 19, TEXT if player.pad else DIM, "bold", limit=167)
+            detail = d.label if d else ("Select with D-pad" if player.pad else "Connect via USB")
+            if d and d.armed:
+                detail = f"{d.target} mm/s target"
+            text(s, detail, x+16, 610, 16, hue, limit=163)
+
+    def draw(self, c):
+        s = self.canvas
+        s.fill(BG)
+        self.buttons.clear()
+        emblem(s)
+        text(s, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
+        tag(s, " /  DRIVE TEST", 267, 31)
+        badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
+        pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
+        tag(s, badge, 762, 33, AMBER if c.demo else MINT)
+        self.button("S   Scan", 901, 21, 104, "scan")
+        self.button("F   TV", 1017, 21, 82, "tv")
+        self.button("Space   Stop", 1111, 21, 137, "stop", "#48272d", "#ffaaa2")
+        box(s, 32, 81, 1216, 1, BORDER, 0)
+        p = c.focus
+        self.garage(c,p)
+        self.details(c,p,monotonic())
+        self.slots(c)
+        box(s, 32, 670, 1216, 58, SUB, 10)
+        d = p.drive
+        warn = c.warning and (monotonic() - c.message_time < 6 or not d)
+        if warn:
+            hint = c.message
+        elif c.scanner:
+            hint = "Scanning nearby vehicles…"
+        elif not p.pad:
+            hint = "Connect a PS4 controller by USB. Press S to scan."
+        elif not c.cars:
+            hint = "Wake a vehicle, then press S or Triangle to scan."
+        elif d and d.closing:
+            hint = "Stopping and releasing the vehicle…"
+        elif d and not d.ready:
+            hint = f"{d.label}…"
+        elif d and d.armed:
+            hint = (c.message if "lane change" in c.message and monotonic() - c.message_time < 1
+                    else "Driving enabled. Press Space or Options to stop all vehicles.")
+        elif d:
+            hint = ("Release the arrows and press Enter to arm the test drive." if p.pad == "Keyboard"
+                    else "Place the vehicle on the track. Release both triggers and press Cross to arm.")
+        else:
+            hint = ("Select with Up / Down and press Enter to connect." if p.pad == "Keyboard"
+                    else "Choose a vehicle with Up / Down and press Cross to connect.")
+        text(s, hint, 52, 686, 20, AMBER if warn else TEXT, "bold", limit=1175)
+        controls = ("Up  Gas     Down  Brake     Left / Right  Lane     Enter  Connect / arm     Backspace  Release"
+                    if p.pad == "Keyboard" else
+                    "R2  Gas     L2  Brake     D-pad  Lane     Cross  Connect / arm     Circle  Release     Triangle  Scan")
+        text(s, controls, 34, 751, 18, MUTED)
+        text(s, "Esc   Quit", 1246, 751, 18, MUTED, right=True)
+        return s
