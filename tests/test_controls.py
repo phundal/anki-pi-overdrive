@@ -300,6 +300,59 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             font.cache_clear()
             pg.quit()
 
+    async def test_data_collection_settings_and_background_stop(self):
+        pg.display.init()
+        pg.font.init()
+        pg.display.set_mode(SIZE)
+        c = Console(True, lambda *event: None, calibrate=True)
+        confirm_map(c)
+        controls, view = Inputs(c), Display()
+
+        def click(action):
+            view.draw(c)
+            rect = next(r for r, name in view.buttons if name == action)
+            for kind in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP):
+                controls.pointer(pg.event.Event(kind, pos=rect.center, button=1), view, view.canvas.get_rect())
+
+        try:
+            click(("mode", "Data collection"))
+            click(("step", "collect_speed", 1))
+            self.assertEqual(c.race.collect_speed, 850)
+            rail = view.sliders["collect_speed"]
+            for kind in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP):
+                controls.pointer(pg.event.Event(kind, pos=rail.center, button=1), view, view.canvas.get_rect())
+            self.assertEqual(c.race.collect_speed, 1150)
+            controls.event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT))
+            click("connect")
+            d = c.focus.drive
+            async with asyncio.timeout(3):
+                while not d.ready:
+                    await asyncio.sleep(.01)
+            controls.sample()
+            click("prepare")
+            self.assertFalse(d.armed)
+            click("start_run")
+            controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            for _ in range(12):
+                await asyncio.sleep(.05)
+                controls.sample()
+                c.poll()
+            view.draw(c)
+            self.assertEqual((d.collecting, d._client.target), (True, 1200))
+            controls.event(pg.event.Event(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_START))
+            self.assertFalse(d.armed)
+            async with asyncio.timeout(2):
+                while d._client.target:
+                    await asyncio.sleep(.01)
+            controls.event(pg.event.Event(pg.WINDOWFOCUSGAINED))
+            click(("mode", "Fixed speed"))
+            self.assertEqual((c.race.mode, c.race.speed, c.race.laps), ("Fixed speed", 300, 5))
+        finally:
+            await c.shutdown()
+            controls.close()
+            font.cache_clear()
+            pg.quit()
+
     async def test_progressive_setup_and_profile_after_reopening(self):
         pg.display.init()
         pg.font.init()
@@ -316,7 +369,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
                 controls.pointer(pg.event.Event(kind, pos=rect.center, button=1), view, view.canvas.get_rect())
 
         try:
-            click("test_mode")
+            click(("mode", "Progressive"))
             self.assertTrue(c.race.progressive)
             click(("ceiling", 1500))
             self.assertEqual(c.race.planned_laps, 15)

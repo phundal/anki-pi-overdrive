@@ -1,7 +1,7 @@
 """Calibration controls in the TV canvas, shared by mouse, keyboard and pad."""
 import pygame as pg
 
-from .calibration import LIMITS
+from .calibration import LIMITS, MAX_SECONDS, MODES
 from .performance import CEILINGS, GOALS, near_target
 from .protocol import TEST_SPEEDS
 from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS, PAINT
@@ -88,15 +88,21 @@ def lobby(view, c, p):
     box(s, 413, 98, 835, 419, CARD)
     text(s, "Run settings", 440, 119, 28, TEXT, "bold")
     car = d.vehicle if d else c.cars[p.cursor] if c.cars else None
-    for i, label in enumerate(("Fixed speed", "Progressive")):
-        selected = i == r.progressive
-        control(view, label, 711+166*i, 117, 156, None if selected else "test_mode",
+    for i, label in enumerate(MODES):
+        selected = label == r.mode
+        control(view, label, 684+182*i, 117, 172, None if selected else ("mode", label),
                 MINT if selected else SUB, BG if selected else TEXT, height=38)
-    if r.progressive:
-        tag(s, "ONE VEHICLE", 1082, 127, AMBER)
+    if r.collecting:
+        setting(view, r, 440, "collect_speed", "TARGET SPEED  /  MM/S")
+        box(s, 841, 178, 379, 153, BG, 10)
+        tag(s, "ONE VEHICLE   /   CONSTANT SPEED", 860, 192, MINT)
+        text(s, "Record until you stop", 859, 218, 23, TEXT, "bold")
+        text(s, "No lap target or curve assist.", 859, 255, 18, TEXT)
+        text(s, f"Stay with the car. {MAX_SECONDS//60} min maximum.", 859, 286, 17, AMBER)
+    elif r.progressive:
         speed_settings(view, r, car)
     else:
-        control(view, "Restore defaults", 1054, 117, 166, "defaults", height=38)
+        control(view, "Restore defaults", 790, 448, 176, "defaults")
         setting(view, r, 440, "laps", "LAPS PER CAR")
         setting(view, r, 841, "speed", "SPEED  /  MM/S")
     ready = d and d.ready and not (d.closing or d.lost or d.need_stop)
@@ -104,7 +110,7 @@ def lobby(view, c, p):
         icon = pg.transform.rotate(vehicle_icon(PAINT[p.cursor%6], car.truck, 18 if car.truck else 23), -90)
         s.blit(icon, icon.get_rect(center=(480,382)))
         text(s, f"P{p.number}   {car.name}", 539, 353, 21, COLORS[p.number-1], "bold", limit=300)
-        if r.progressive:
+        if r.single_vehicle:
             tag(s, car.tag, 860, 358, MUTED)
         if d:
             info = "Connected" if ready else d.label
@@ -128,11 +134,11 @@ def lobby(view, c, p):
         control(view, f"Release P{p.number}", 440, 448, 162, "release", enabled=not d.closing)
     elif car:
         control(view, f"Connect P{p.number}", 440, 448, 162, "connect",
-                enabled=not c.scanner and not c.owner(car) and not car.charging and not (r.progressive and count))
+                enabled=not c.scanner and not c.owner(car) and not car.charging and not (r.single_vehicle and count))
     else:
         control(view, "Find cars", 440, 448, 162, "scan", enabled=not c.scanner)
     control(view, "Track map", 615, 448, 162, "track", enabled=c.stopped)
-    review = (count == 1 and bool(d) if r.progressive else count > 0) and all(
+    review = (count == 1 and bool(d) if r.single_vehicle else count > 0) and all(
         q.drive.ready and not (q.drive.armed or q.drive.closing or q.drive.need_stop or q.drive.lost)
         for q in r.drivers)
     control(view, "Review run", 1015, 448, 205, "prepare", MINT, BG, enabled=review)
@@ -148,6 +154,8 @@ def review(view, c):
     box(s, 440, 171, 780, 1, BORDER, 0)
     if scan:
         plan = "1 scan lap    /    300 to 180 mm/s"
+    elif r.collecting:
+        plan = f"Data collection    /    {r.collect_speed} mm/s"
     elif r.progressive:
         plan = (f"1 lap at {r.ceiling} mm/s" if r.planned_laps == 1 else
                 f"{TEST_SPEEDS.start} → {r.ceiling} mm/s    /    +{TEST_SPEEDS.step} per lap")
@@ -161,8 +169,10 @@ def review(view, c):
     if not scan:
         from .map_view import draw_map
         draw_map(s, pg.Rect(829,182,390,225), r.track.tiles)
-        if r.progressive:
-            tag(s, f"{r.planned_laps} VERIFIED LAP{'S' if r.planned_laps > 1 else ''}", 441, 290, MINT)
+        if r.single_vehicle:
+            detail = (f"NO CURVE ASSIST   /   {MAX_SECONDS//60} MIN MAX" if r.collecting
+                      else f"{r.planned_laps} VERIFIED LAP{'S' if r.planned_laps > 1 else ''}")
+            tag(s, detail, 441, 290, MINT)
             text(s, "Place only this vehicle at the stripe.", 440, 320, 18, TEXT)
             text(s, "Clear the track and the space around it.", 440, 349, 18, TEXT)
             text(s, "Stop if it slides or misses the track.", 440, 378, 18, AMBER)

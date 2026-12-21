@@ -18,17 +18,30 @@ Complete the [track check](../README.md#check-the-track) before setting up any t
 
 The keyboard shortcuts are **S** to find cars, **Up / Down** to choose, **Return** to connect, **C** to review and **Return** again to start.
 
-**Switching apps during a run** leaves fixed-speed and progressive calibration running. The cars keep moving, progressive targets still increase after verified laps and Trackside keeps recording. Stay with the track. Use **Options** or **L2** on a connected controller to request a stop from the background. Switch back to Trackside to use **Space**, click **Stop**, mark a crossing or start another test. Switching apps during a track scan still stops the scout.
+**Switching apps during a run** leaves all three calibration modes running. The cars keep moving, progressive targets still increase after verified laps and Trackside keeps recording. Stay with the track. Use **Options** or **L2** on a connected controller to request a stop from the background. Switch back to Trackside to use **Space**, click **Stop**, mark a crossing or start another test. Switching apps during a track scan still stops the scout.
 
 On a Mac, use **Command-Tab** and leave the Trackside window open. Minimizing the window can pause input processing long enough to trigger the 0.4-second input timeout. If you see **Input stalled**, check that the car stopped before setting up a new run.
 
-Fixed-speed runs can request 1–20 laps at 200–300 mm/s. Both tests use confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
+Fixed-speed runs can request 1–20 laps at 200–300 mm/s. Fixed-speed and progressive tests use confirmed laps, so a missed detection may mean additional travel. Both request a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
 
 ### Startup readings
 
 Big Bang can repeat the same parked status during initial motion. When this happens, Trackside requires an on-track status or optical fix within 0.6 seconds of starting. A change from on-track to off-track, a charger indication or an explicit loss of localization still requests an immediate stop.
 
 The first wheel reading can include travel from before a stop. An optical 33 followed by a full straight on the first exit can establish the departure. Later crossings require the normal ordered sections. A short exit alone never earns a lap. If the car stops during acquisition, check the placement and clean the reader and track before a fresh trial.
+
+## Data collection
+
+Use this mode to see what happens **after** an ambiguous wheel report or missed stripe. One vehicle holds one target. The navigator runs in observation mode. It can flag a problem, lose its place on the map and reacquire at the next optical 33. It cannot steer, lower the speed, increase the speed or end the run based on lap evidence. Each run has its own temporary tracking history. Candidate laps do not contribute to scoring or the saved performance profile.
+
+1. Confirm the map, select **Data collection** or cycle modes with **P** or **R3**, then connect one vehicle. Use the slider, − / + or Left / Right to select a target from 800 to 1,500 mm/s in steps of 50. The initial selection is 800. Choose a speed the vehicle has already handled on this layout.
+2. Place it in a clear lane just before the stripe. Verify the target on **Review run**. **Start run** requests that speed immediately. There is no progressive warm-up. Watch the car and stop if it slides or comes off the track.
+3. Skip the initial departure. On every physical return, press the player's number, click **Mark P1** for player one or press **×** on the assigned controller. Mark the crossing even if the screen misses it. Marks supply an independent observation and never change motion.
+4. Stop with **Options**, **L2**, **Space** or **Stop**. Confirm that the vehicle has stopped. Choose **Home** to export the files and **Reports** to read the session. Keep the vehicle, track, direction and starting lane the same when comparing two speeds. Try 10 observed returns per run and repeat at the same speed before changing one variable.
+
+The lap and boundary timeouts do not apply to collection. The 240-second session limit, two-second usable optical position timeout, brake and input checks, link checks, low battery, charger, explicit track loss and recording failure still request a stop. A dropped radio link can prevent delivery of a stop command.
+
+In `telemetry.csv`, compare `mark` with `candidate` and inspect the readings immediately before and after `would_stop` or `would_assist`. These event rows preserve the live detector's decisions. The `replay_event` column on position and boundary rows records what the current software would decide when replaying that session. Compare by time to check a revised detector against the same drive. The `split_cm` column is left wheel travel minus right wheel travel. A blank map slot means the detector cannot place the car confidently. The original session CSV retains raw radio packets.
 
 ## Progressive speed test
 
@@ -74,6 +87,7 @@ Each hardware session saves a raw `logs/drive-*.csv`. Simulation uses `logs/demo
 | --- | --- |
 | `attempts.csv` | One row per armed vehicle per attempt, including failed scans and runs with zero fixes. Shows the start, end, first readings, lap count, excluded mixed laps and stop reason. Setup canceled before arming appears only in the raw log. |
 | `summary.txt` | Per-car firmware, live and replay counts, stop reason, speed, gaps, crossing evidence, matched observations and wheel measurements by route slot. |
+| `telemetry.csv` | Data collection only. Session and run times, commanded and reported speeds, optical codes, raw and confirmed lanes, offsets, gaps, wheel travel, battery and track status, observer marks and detector decisions. |
 | `laps.csv` | Session-relative crossing time, interval since the previous crossing, confirmation delay and signed observer timing error. A positive value means the key press was later. The interval is blank if there was no previous crossing. A repeat is timed from the excluded crossing. Progressive runs include starting and ending lanes and the range of optical offsets. |
 | `sections.csv` | Route slot, expected and observed optical ID, number of fixes, final location, confirmed lane, nearest lane, optical offset, flags, speed, wheel travel in cm and rejected observations. First exits can be partial and are excluded from slot averages. |
 | `track.png` | Route and sample evidence from the vehicle with the most supported circuits, available when a map was reconstructed. |

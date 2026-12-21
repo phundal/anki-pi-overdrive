@@ -62,7 +62,7 @@ def speed(target: int, *, brake: bool = False, acceleration: int = AUTO_ACCEL) -
 
 
 def test_speed(target: int) -> bytes:
-    """Only the supervised speed test can request these exact steps."""
+    """Supervised progressive tests and data collection share these speed steps."""
     if target not in TEST_SPEEDS:
         raise ValueError("Invalid speed test step.")
     return packet(0x24, struct.pack("<hhB", target, AUTO_ACCEL, 0))

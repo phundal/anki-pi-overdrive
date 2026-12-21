@@ -13,7 +13,7 @@ from .reports import Reports
 MODES = {
     "race": ("Race", "Map the track, line up and race.", "Open race lobby"),
     "drive": ("Free drive", "Drive freely or check up to four drivers.", "Open free drive"),
-    "calibrate": ("Calibration", "Test fixed speeds or build a speed profile.", "Open calibration"),
+    "calibrate": ("Calibration", "Test speeds, build a profile or record data.", "Open calibration"),
     "reports": ("Reports", "Review telemetry and track maps.", "View reports"),
 }
 
@@ -241,8 +241,8 @@ class Menu:
                 box(s, x, 356, 292, 116, BG, 10)
                 tag(s, name, x+21, 375)
                 text(s, value, x+20, 405, 26, TEXT, "bold", limit=255)
-            lines = ("Choose Fixed speed or Progressive after the track check.",
-                     f"Progressive tests one vehicle from {TEST_SPEEDS.start} mm/s in steps of {TEST_SPEEDS.step}.")
+            lines = ("Choose a test after checking the track.",
+                     "Data collection records at one speed with no lap target.")
         elif self.demo:
             lines = ("Connect a controller for each player." if self.pads_only
                      else "Player 1 uses the keyboard. Other players can join with controllers.",

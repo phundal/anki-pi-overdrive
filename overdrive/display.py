@@ -453,9 +453,9 @@ class Display:
         if c.calibrate and not warn and c.race.phase == "Lobby" and not c.scanner:
             if c.race.progressive and c.race.profiles.error:
                 hint, warn = c.race.profiles.error, True
-            elif c.race.progressive and len(c.race.drivers) > 1:
-                hint = "Release all but one vehicle to run the progressive speed test."
-            elif c.race.progressive and c.race.drivers and not d:
+            elif c.race.single_vehicle and len(c.race.drivers) > 1:
+                hint = "Release all but one vehicle to run this test."
+            elif c.race.single_vehicle and c.race.drivers and not d:
                 hint = "Select the connected player's card to review the test, or release its vehicle to switch."
             elif not c.cars:
                 hint = "Choose your settings, then click Find cars to discover nearby vehicles."
@@ -495,6 +495,8 @@ class Display:
         if c.calibrate:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else
+                        "P / R3  Test type     Left / Right  Speed     C / R1  Review     Enter / Cross  Confirm"
+                        if c.race.collecting else
                         "P / R3  Test type     Left / Right  Ceiling     C / R1  Review     Enter / Cross  Confirm"
                         if c.race.progressive else
                         "P / R3  Test type     1–4  Slot     Tab / L1  Setting     Left / Right  Adjust     C  Review     Enter  Confirm")

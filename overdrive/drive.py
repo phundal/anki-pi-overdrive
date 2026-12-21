@@ -58,6 +58,7 @@ class Drive:
         self.on_position_timeout = None
         self.automatic = False
         self.testing = False
+        self.collecting = False
         self.test_written = 0
         self.acquire_deadline = None
         self.first_fix_grace = 0.0
@@ -280,7 +281,7 @@ class Drive:
         """Trim throttle only. The car retains steering and the driver retains the brake."""
         now = monotonic()
         if (not self.armed or self.closing or self.lost or self.need_stop or not self.ready
-                or self.automatic != self.testing or self.telemetry.charging
+                or self.collecting or self.automatic != self.testing or self.telemetry.charging
                 or now - self.last_input > INPUT_TIMEOUT):
             raise ValueError("Curve assist interrupted. Check the vehicle and controller.")
         if correction:
@@ -359,10 +360,19 @@ class Drive:
         self.label = "Moving to grid" if speed else "Checking position"
         self._target(speed, monotonic())
 
+    def collect_at(self, target: int):
+        """One explicitly reviewed constant target. Retain all speed-test watchdogs."""
+        if (not self.armed or self.automatic or self.target or self.arm_error()
+                or self.telemetry.battery_low or target not in wire.TEST_SPEEDS):
+            raise ValueError("Cannot start data collection. Check speed, vehicle and power.")
+        self.automatic = self.testing = self.collecting = True
+        self.label = "Recording"
+        self._target(target, monotonic())
+
     def speed_test_step(self, target: int):
         expected = self.target + wire.TEST_SPEEDS.step if self.testing else wire.TEST_SPEEDS.start
         if (not self.armed or self.closing or self.lost or self.need_stop or not self.ready
-                or self.telemetry.battery_low or self.telemetry.charging
+                or self.collecting or self.telemetry.battery_low or self.telemetry.charging
                 or (self.testing and self.test_written != self.target)
                 or (not self.testing and (self.automatic or self.target))
                 or target not in wire.TEST_SPEEDS or target != expected):
@@ -393,6 +403,7 @@ class Drive:
         self.armed = False
         self.automatic = False
         self.testing = False
+        self.collecting = False
         self.test_written = 0
         self.acquire_deadline = None
         self.started = self.first_fix_grace = 0.0

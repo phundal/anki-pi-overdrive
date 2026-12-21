@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import protocol as w
 from .analysis import Trial, slot_summary
+from .collection import Collection
 from .drive import POSITION_TIMEOUT, RECOVERY_GRACE
 from .session import summarize
 from .saved_track import decode
@@ -31,6 +32,7 @@ class Replay:
     trials: list[Trial] = field(default_factory=list)
     plan: tuple[int, int, int] = (0, 0, 0)
     curve_samples: list = field(default_factory=list)
+    collection: Collection | None = None
 
     def stop(self):
         if self.run and self.run.assist:
@@ -42,6 +44,7 @@ class Replay:
         if self.run and self.run.pending:
             self.reviews.append(f"{self.run.pending:.3f}s · no confirming tile before stop")
         self.run = None
+        self.collection = None
         self.recovery_fix = None
 
     def receive(self, now, event, value):
@@ -99,17 +102,24 @@ class Replay:
             else:
                 self.trials[-1].interrupted = row
             return
-        if event == "tx" and self.run:
+        if self.collection and event in ("would_stop", "would_assist", "candidate"):
+            self.trials[-1].reading(now, event, detail=value)
+            return
+        if event == "tx" and (self.run or self.collection):
             for op, data in w.frames(bytes.fromhex(value)):
                 if op == 0x25:
                     self.telemetry.lateral.request(w.requested_lane(data), now)
-                if op == 0x24 and self.trials[-1].ceiling:
+                if op == 0x24 and (self.trials[-1].ceiling or self.collection):
                     self.trials[-1].active_target = int.from_bytes(data[:2], "little")
+                    if self.collection:
+                        self.trials[-1].reading(now, "command")
             return
         if event in ("observed", "detected", "trial_end") and self.trials:
             trial = self.trials[-1]
             if event == "observed":
                 trial.marks.append(now)
+                if self.collection:
+                    trial.reading(now, "mark", detail=value)
             elif event == "detected":
                 trial.live += 1
             else:
@@ -127,7 +137,13 @@ class Replay:
                 self.starts += 1
                 self.trials.append(Trial(now, self.name, self.phase or "Drive", *self.plan))
                 self.plan = (0, 0, 0)
-                if self.phase == "Quick lineup":
+                trial = self.trials[-1]
+                if not trial.target and trial.speed and not trial.ceiling:
+                    trial.phase = "Data collection"
+                    self.collection = Collection(self.track, self.curve_samples)
+                    if self.track:
+                        trial.layout = self.track.description
+                elif self.phase == "Quick lineup":
                     self.run = QuickLineup(self.track) if self.track else None
                 else:
                     self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
@@ -147,8 +163,15 @@ class Replay:
             elif t.transitions > prior[1]:
                 self.boundaries += 1
             else:
+                if self.collection and op in (0x36, 0x2b, 0x3f, 0x1b):
+                    kind = {0x36:"speed", 0x2b:"track_loss", 0x3f:"status", 0x1b:"battery"}[op]
+                    self.trials[-1].reading(now, kind, speed_mm_s=t.measured, on_track=t.on_track,
+                                            battery_mv=t.mv, charging=t.charging, battery_low=t.battery_low)
                 if op in (0x2b, 0x3f) and (t.on_track is False or t.charging) and self.run and self.run.last_fix:
                     self.stop()
+                continue
+            if self.collection:
+                self.trials[-1].collect(t, now, self.collection, op == 0x29)
                 continue
             if not self.run:
                 continue
@@ -193,12 +216,17 @@ class Replay:
                 self.reviews.append(f"{now:.3f}s · {exc}")
                 self.stop()
 
+    @property
+    def collection_only(self):
+        return bool(self.trials) and all(t.phase == "Data collection" for t in self.trials)
+
     def summary(self):
         lines = [f"{self.name} · {sum(self.counts.values())} fixes, {self.boundaries} boundaries"]
         if self.track:
             recovered = sum(p.evidence != "optical" for p in self.passes)
-            lines += [f"{len(self.track.tiles)} tiles · {self.track.description}",
-                      f"{len(self.passes)} supported circuits ({recovered} recovered). Includes any free driving."]
+            lines.append(f"{len(self.track.tiles)} tiles · {self.track.description}")
+            if not self.collection_only:
+                lines.append(f"{len(self.passes)} supported circuits ({recovered} recovered). Includes any free driving.")
             if self.grid_stops:
                 lines.append(f"  {self.grid_stops} scan/lineup stops excluded.")
             lines.extend(f"  {p.at:7.3f}s  {p.evidence} (confirmed {p.confirmed_at:.3f}s)" for p in self.passes)
@@ -206,7 +234,7 @@ class Replay:
             lines.append("No complete, verified map from this capture.")
         lines.extend(f"  Review  {msg}" for msg in self.reviews)
         for i, trial in enumerate(self.trials, 1):
-            if trial.target or trial.phase in ("Scanning", "Quick lineup"):
+            if trial.target or trial.phase in ("Scanning", "Quick lineup", "Data collection"):
                 lines.extend(trial.summary(i))
                 if trial.phase != "Quick lineup":
                     lines.extend(slot_summary(trial))

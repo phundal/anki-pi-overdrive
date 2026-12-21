@@ -50,7 +50,7 @@ On **Home → Free drive** or **Home → Race**, choose **Top speed (mm/s)** bef
 | **650 mm/s** | **30% higher** | **Default** for driving and racing |
 | 800 mm/s | 60% higher | Try one car after checking turns and braking at 650 |
 
-The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and fixed-speed calibration use at most 300 mm/s. Slow recovery caps the target at 180 mm/s. Only the [progressive speed test](#progressive-speed-test) can request more than 800 mm/s.
+The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and fixed-speed calibration use at most 300 mm/s. Slow recovery caps the target at 180 mm/s. Only [Progressive](#progressive-speed-test) and [Data collection](#data-collection) can request more than 800 mm/s.
 
 After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 
@@ -88,7 +88,15 @@ Choose **Free drive** and complete the track check. Click **Driver check** in th
 
 On Home, choose **Calibration**, select **Real cars** or **Simulator** and click **Open calibration**. Complete the [track check](#check-the-track) to reach Run settings. Each session has its own recording.
 
-**Cars keep moving when you switch apps during a fixed-speed or progressive run.** Use **Command-Tab** on Mac. Minimizing the window can trigger an input timeout. Keep watching the track. Use **Options** or **L2** on a connected controller to stop from the background. To use **Space** or **Stop**, switch back to Trackside first.
+**Cars keep moving when you switch apps during a calibration run.** Use **Command-Tab** on Mac. Minimizing the window can trigger an input timeout. Keep watching the track. Use **Options** or **L2** on a connected controller to stop from the background. To use **Space** or **Stop**, switch back to Trackside first.
+
+### Data collection
+
+Select **Data collection** for repeated loops at a single target. Connect one vehicle, choose **800–1,500 mm/s** in 50 mm/s increments, place it just before the stripe and choose **Review run → Start run**. The car accelerates directly toward the selected target. There is no lap target or automatic speed increase.
+
+Trackside logs suspect wheel readings, missed stripes and suggested corrections while the vehicle keeps driving. Use **Mark P1** or your player number on each observed return to the stripe. Stop the run with **Options**, **L2**, **Space** or **Stop**. Stay with the car. A four-minute limit and independent checks for track loss, stale positions, controller input, battery, connection and recording problems remain active.
+
+Return **Home** to export `telemetry.csv` alongside the other analysis files. **Reports** shows candidate laps and flags. These runs never change a speed profile. See the [collection guide](docs/CALIBRATION.md#data-collection) for a repeatable test and the CSV fields.
 
 ### Progressive speed test
 

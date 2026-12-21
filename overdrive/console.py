@@ -210,6 +210,8 @@ class Console:
                 self.trace(scout.drive.vehicle.tag, "trial_end", reason or "Scan stopped by operator.")
             reason = "Track scan · " + (reason or "Stopped by operator.")
         if self.calibrate:
+            if self.race.collection and not reason:
+                reason = "Data collection stopped. Open Reports after returning Home."
             reason = reason or "Test stopped. Check all vehicles before starting again."
             self.race.cancel(reason)
         else:
@@ -279,8 +281,8 @@ class Console:
         if self.mapper.phase != "Lobby":
             self.tell("Wait until the lobby to select another vehicle.", True)
             return
-        if self.calibrate and self.race.progressive and self.race.drivers and not self.track_step:
-            self.tell("Release the connected vehicle before choosing another for the speed test.", True)
+        if self.calibrate and self.race.single_vehicle and self.race.drivers and not self.track_step:
+            self.tell("Release the connected vehicle before choosing another for this test.", True)
             return
         if not self.cars:
             self.scan()

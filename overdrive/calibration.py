@@ -1,10 +1,11 @@
-"""Supervised fixed and progressive tests. No motion on launch or connection."""
+"""Supervised calibration and data collection. No motion on launch or connection."""
 from __future__ import annotations
 
 import json
 from time import monotonic
 
 from . import protocol as w
+from .collection import Collection
 from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT
 from .performance import CEILINGS, DEFAULT_CEILING, SpeedTest
 from .race import Entry, Race
@@ -13,7 +14,9 @@ from .track import Navigator
 DEFAULT_LAPS, DEFAULT_SPEED = 5, 300
 MAX_LAPS = 20
 MIN_SPEED, MAX_SPEED = 200, 300
-LIMITS = {"laps": (1, MAX_LAPS), "speed": (MIN_SPEED, MAX_SPEED)}
+MODES = ("Fixed speed", "Progressive", "Data collection")
+LIMITS = {"laps": (1, MAX_LAPS), "speed": (MIN_SPEED, MAX_SPEED),
+          "collect_speed": (w.TEST_SPEEDS.start, w.TEST_SPEEDS[-1])}
 MAX_SECONDS = 240
 LAP_TIMEOUT = 45
 BOUNDARY_TIMEOUT = 6
@@ -31,12 +34,28 @@ class Calibration(Race):
         self.last_line = {}
         self.finished = {}
         self.marks = {}
-        self.progressive = False
+        self.mode = MODES[0]
+        self.collect_speed = w.TEST_SPEEDS.start
+        self.collection = None
         self.ceiling = DEFAULT_CEILING
         self.test = None
 
     @property
+    def progressive(self):
+        return self.mode == "Progressive"
+
+    @property
+    def collecting(self):
+        return self.mode == "Data collection"
+
+    @property
+    def single_vehicle(self):
+        return self.progressive or self.collecting
+
+    @property
     def planned_laps(self):
+        if self.collecting:
+            return 0
         return w.TEST_SPEEDS.index(self.ceiling) + 1 if self.progressive else self.laps
 
     @property
@@ -50,25 +69,39 @@ class Calibration(Race):
     def set_value(self, field, value):
         if self.phase != "Lobby":
             return
+        if field == "mode" and value in MODES:
+            self.mode = value
+            self.c.warning = False
+            return
+        if self.collecting:
+            if field == "collect_speed":
+                low, high = LIMITS[field]
+                step = w.TEST_SPEEDS.step
+                self.collect_speed = max(low, min(high, step * round(value / step)))
+            return
         if self.progressive:
             if field == "ceiling" and value in CEILINGS:
                 self.ceiling = value
             return
-        if field not in LIMITS:
+        if field not in ("laps", "speed"):
             return
         low, high = LIMITS[field]
         self.field = field
         setattr(self, field, max(low, min(high, round(value))))
 
-    def adjust(self, delta):
-        self.set_value(self.field, getattr(self, self.field) + delta)
+    def adjust(self, delta, field=None):
+        field = field or ("collect_speed" if self.collecting else self.field)
+        step = w.TEST_SPEEDS.step if field == "collect_speed" else 1
+        self.set_value(field, getattr(self, field) + step * delta)
 
     def settings(self, action):
         if self.phase != "Lobby":
             return
         if action == "test_mode":
-            self.progressive = not self.progressive
-            self.c.warning = False
+            self.set_value("mode", MODES[(MODES.index(self.mode)+1) % len(MODES)])
+        elif self.collecting:
+            if action in ("left", "right"):
+                self.adjust(1 if action == "right" else -1)
         elif self.progressive:
             if action in ("left", "right"):
                 index = CEILINGS.index(self.ceiling) + (1 if action == "right" else -1)
@@ -90,6 +123,7 @@ class Calibration(Race):
 
     def reset(self):
         super().reset()
+        self.collection = None
         self.roster = ()
         self.last_line.clear()
         self.finished.clear()
@@ -117,11 +151,11 @@ class Calibration(Race):
             return
         self.reset()
         cars = self.drivers
-        if self.progressive and len(cars) != 1:
-            self.c.tell("Connect exactly one vehicle for the progressive speed test.", True)
+        if self.single_vehicle and len(cars) != 1:
+            self.c.tell("Connect exactly one vehicle for this test.", True)
             return
-        if self.progressive and self.c.focus is not cars[0]:
-            self.c.tell("Select the connected player's card before reviewing the speed test.", True)
+        if self.single_vehicle and self.c.focus is not cars[0]:
+            self.c.tell("Select the connected player's card before reviewing the test.", True)
             return
         if not cars or any(not p.drive.ready or p.drive.closing or p.drive.need_stop
                            or p.drive.armed for p in cars):
@@ -134,8 +168,8 @@ class Calibration(Race):
             self.c.tell("Recording unavailable. Check disk space and restart.", True)
             return
         self.roster = tuple(q.number for q in cars)
-        if self.progressive:
-            if self.profiles.error:
+        if self.single_vehicle:
+            if self.progressive and self.profiles.error:
                 self.c.tell(self.profiles.error, True)
                 return
             self.change("Test setup", "Stage one vehicle at the stripe. Clear the entire track.")
@@ -159,12 +193,12 @@ class Calibration(Race):
         if tuple(q.number for q in cars) != self.roster or not self.recording:
             self.c.stop_all("Vehicles or recording changed. Set up the test again.")
             return
-        if self.progressive and p is not cars[0]:
+        if self.single_vehicle and p is not cars[0]:
             self.c.tell("Confirm with the selected vehicle's controller.", True)
             return
         for q in cars:
             error = q.drive.arm_error()
-            if self.progressive and q.drive.telemetry.battery_low:
+            if self.single_vehicle and q.drive.telemetry.battery_low:
                 error = "Low battery. Recharge before the speed test."
             if error:
                 self.c.tell(f"P{q.number} · {error}", True)
@@ -175,17 +209,30 @@ class Calibration(Race):
         self.change("Sampling", "Autonomous calibration in progress. Watch the cars.")
         for q in cars:
             d = q.drive
-            course = self.driving_course(d, progressive=True) if self.progressive else Navigator(self.track, staged=True)
+            if self.collecting:
+                self.collection = Collection(self.track, self.curve_samples(d))
+                course = self.collection.nav
+                # Zero requested laps identifies a continuous collection trial.
+                plan = f"0 {self.collect_speed}"
+            elif self.progressive:
+                course = self.driving_course(d, progressive=True)
+                plan = f"{self.planned_laps} {w.TEST_SPEEDS.start} {self.ceiling}"
+            else:
+                course = Navigator(self.track, staged=True)
+                plan = f"{self.laps} {self.speed}"
             self.entries[q.number] = Entry(course)
             self.last_line[q.number] = self.since
             self.marks[q.number] = []
-            plan = (f"{self.planned_laps} {w.TEST_SPEEDS.start} {self.ceiling}" if self.progressive
-                    else f"{self.laps} {self.speed}")
             self.c.trace(d.vehicle.tag, "trial", plan)
             if d.arm() or not self.recording:
                 self.c.stop_all("Could not arm and record all test vehicles.")
                 return
-            if self.progressive:
+            if self.collecting:
+                try:
+                    d.collect_at(self.collect_speed)
+                except ValueError as exc:
+                    self.c.stop_all(str(exc))
+            elif self.progressive:
                 self.test = SpeedTest(d, self.track, self.ceiling, self.since)
                 self.start_step(d)
             else:
@@ -226,8 +273,16 @@ class Calibration(Race):
         now = t.last_transition if boundary else t.last_position
         try:
             self._check_time(p, now)
-            if self.test and (not self.recording or now - d.last_input > INPUT_TIMEOUT):
+            if self.single_vehicle and (not self.recording or now - d.last_input > INPUT_TIMEOUT):
                 raise ValueError("Input or recording interrupted.")
+            if self.collection:
+                if not boundary and t.lane is not None:
+                    e.last_fix, e.lane = now, t.tracked_lane
+                event = self.collection.observe(t, boundary)
+                e.course = self.collection.nav
+                if event:
+                    self.c.trace(d.vehicle.tag, *event)
+                return
             if not boundary:
                 if t.lane is None:
                     raise ValueError("Invalid lane reading.")
@@ -304,6 +359,12 @@ class Calibration(Race):
 
     def _check_time(self, p, now):
         entry = self.entries[p.number]
+        if self.collection:
+            if now - self.since >= MAX_SECONDS:
+                raise ValueError("Data collection time limit reached.")
+            if now - (entry.last_fix or self.since) > POSITION_TIMEOUT:
+                raise ValueError("No recent optical position.")
+            return
         if entry.course.assist and now > entry.course.assist.deadline:
             raise ValueError("Curve assist timed out. Check the track and reader.")
         if entry.course.departure_deadline is not None and now > entry.course.departure_deadline:
@@ -354,12 +415,17 @@ class Calibration(Race):
     def status(self, p):
         if self.phase in ("Sampling", "Complete") and p.number in self.entries:
             e = self.entries[p.number]
+            if self.collection:
+                marks = len(self.marks[p.number])
+                return f"{self.collection.fixes} fixes · {marks} mark" + ("" if marks == 1 else "s")
             if self.progressive:
                 return (f"{self.test.target} mm/s · lap {e.laps+1}" if self.test
                         else f"{e.laps} laps completed")
             count = len(self.marks[p.number])
             return f"{e.laps}/{self.laps} laps · {count} mark" + ("s" if count != 1 else "")
         if self.phase == "Test setup":
+            if self.collecting:
+                return f"Record at {self.collect_speed}"
             if self.progressive:
                 return f"Test up to {self.ceiling}"
             return f"Test · {self.speed} mm/s"
@@ -368,6 +434,16 @@ class Calibration(Race):
         return super().status(p)
 
     def hint(self, p):
+        if self.collecting:
+            if self.phase == "Lobby":
+                return "Set a constant speed and review the run. Mark each return to the stripe to check lap detection."
+            if self.phase == "Test setup":
+                return f"Start run requests {self.collect_speed} mm/s. Watch the car. Stop with Space, Options or L2."
+            if self.collection:
+                remaining = max(0, MAX_SECONDS - int(monotonic() - self.since))
+                state = "Seeking stripe" if self.collection.waiting else "Recording"
+                return (f"{state}   ·   Exits {self.collection.exits}   ·   Flags {self.collection.flags}"
+                        f"   ·   {remaining}s left   ·   Space, Options or L2 to stop")
         if self.progressive:
             if self.profiles.error:
                 return self.profiles.error

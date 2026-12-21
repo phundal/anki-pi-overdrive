@@ -166,7 +166,8 @@ def race_panel(view, c, now):
         control(view, "Rescan track", 1038, 437, 188, "map", enabled=bool(
             d and d.ready and not d.closing and not r.entries))
         return
-    tag(s, f"P{p.number}  /  {r.phase.upper()}", 1040, 170, hue)
+    recording = c.calibrate and r.collection is not None
+    tag(s, f"P{p.number}  /  " + ("RECORDING" if recording else r.phase.upper()), 1040, 170, hue)
     text(s, d.vehicle.name if d else "Choose car", 1040, 199, 21, TEXT, "bold", limit=190)
     if r.phase == "Countdown":
         title, detail = r.count(), "Hold at the line"
@@ -179,7 +180,11 @@ def race_panel(view, c, now):
     elif p.number in r.entries:
         e = r.entries[p.number]
         if r.phase in ("Sampling", "Complete"):
-            if r.progressive:
+            if r.collection:
+                title, detail = r.collect_speed, "Target mm/s"
+                count = r.collection.crossings
+                text(s, f"{count} candidate lap" + ("" if count == 1 else "s"), 1040, 349, 17, MINT)
+            elif r.progressive:
                 title = r.test.target if r.test else r.ceiling
                 detail = "Target mm/s" if r.test else "Final target mm/s"
                 text(s, f"{e.laps} / {r.planned_laps} verified lap{'s' if r.planned_laps > 1 else ''}",
@@ -205,9 +210,10 @@ def race_panel(view, c, now):
         text(s, "–" if speed is None else speed, 1040, 389, 28, TEXT, "bold")
         tag(s, "MM/S", 1129, 399)
         position = lane_label(t, now) if r.phase in ("Racing", "Sampling") else ""
-        text(s, position or f"{t.reports} FIXES", 1040, 434, 15, MINT if position else MUTED, "mono", limit=192)
+        fixes = r.collection.fixes if recording else t.reports
+        text(s, position or f"{fixes} FIXES", 1040, 434, 15, MINT if position else MUTED, "mono", limit=192)
         if position:
-            text(s, f"{t.reports} FIXES", 1040, 454, 12, MUTED, "mono")
+            text(s, f"{fixes} FIXES", 1040, 454, 12, MUTED, "mono")
     if any(m[2] for m in markers) and r.phase in ("Racing","Formation","Quick lineup","Sampling"):
         tag(s, "GRAY = LAST KNOWN", 1040, 470, AMBER)
     elif p.number in r.entries and r.entries[p.number].recovered:
@@ -231,24 +237,35 @@ def review_surface(replay):
     draw_map(canvas, pg.Rect(48,213,705,391), replay.track.tiles)
     text(canvas, replay.track.description, 60, 629, 18, MUTED, "mono", limit=676)
     box(canvas, 788, 107, 460, 568, CARD)
-    tag(canvas, "CIRCUIT EVIDENCE", 816, 134, MINT)
-    text(canvas, f"{len(replay.passes)} supported", 816, 164, 30, TEXT, "bold")
+    collecting = replay.collection_only
+    tag(canvas, "DATA COLLECTION" if collecting else "CIRCUIT EVIDENCE", 816, 134, MINT)
+    heading = f"{len(replay.passes)} supported"
     events = [(p.at,p.evidence) for p in replay.passes]
+    if collecting:
+        labels = {"mark":"Observer mark", "candidate":"Candidate lap",
+                  "would_assist":"Would assist", "would_stop":"Would stop"}
+        events = [(row["at_s"], labels[row["event"]]) for trial in replay.trials
+                  for row in trial.readings if row["event"] in labels]
+        candidates = sum(kind == "Candidate lap" for _, kind in events)
+        heading = f"{candidates} candidate lap" + ("" if candidates == 1 else "s")
+    text(canvas, heading, 816, 164, 30, TEXT, "bold")
     for msg in replay.reviews:
         stamp, reason = msg.split("s · ",1)
         events.append((float(stamp), "Review only"))
-    tag(canvas, "LINE TIME", 817, 232)
-    tag(canvas, "CROSSING EVIDENCE", 950, 232)
+    tag(canvas, "TIME" if collecting else "LINE TIME", 817, 232)
+    tag(canvas, "EVENT" if collecting else "CROSSING EVIDENCE", 950, 232)
     for i,(at,kind) in enumerate(sorted(events)[:7]):
         y = 271+i*50
         box(canvas, 816, y-10, 400, 1, BORDER, 0)
         text(canvas, f"{at:.3f}s", 816, y, 17, MUTED, "mono")
-        text(canvas, kind.capitalize(), 950, y, 19, AMBER if kind=="Review only" else TEXT, "bold", limit=267)
-    text(canvas, "Elapsed time at the 34/33 boundary." if len(events)<=7 else "First seven events shown.",
-         816, 630, 17, MUTED)
+        warning = kind == "Review only" or kind.startswith("Would")
+        text(canvas, kind.capitalize(), 950, y, 19, AMBER if warning else TEXT, "bold", limit=267)
+    note = "Unscored events from the recording." if collecting else "Elapsed time at the 34/33 boundary."
+    text(canvas, note if len(events)<=7 else "First seven events shown.", 816, 630, 17, MUTED)
     box(canvas, 32, 695, 1216, 72, SUB)
+    flags = sum(kind.startswith("Would") for _, kind in events) if collecting else len(replay.reviews)
     metrics = (f"{sum(replay.counts.values())} optical reports", f"{replay.boundaries} transitions",
-               f"{replay.counts.get(33,0)} stripe readings", f"{len(replay.reviews)} for review")
+               f"{replay.counts.get(33,0)} stripe readings", f"{flags} for review")
     for i,value in enumerate(metrics):
         text(canvas, value, 60+301*i, 718, 20, TEXT, "bold")
     return canvas

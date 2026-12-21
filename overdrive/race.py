@@ -53,11 +53,14 @@ class Race:
         self.profiles = Profiles(console.store)
         self.practice = {}
 
-    def driving_course(self, drive, *, progressive=False):
+    def curve_samples(self, drive):
         samples = self.profiles.curve_samples(drive, self.track)
         if samples and self.c.trace:
             self.c.trace(drive.vehicle.tag, "curve_seed", json.dumps(samples))
-        return Navigator(self.track, staged=True, high_speed=True, curve_samples=samples, assist=True,
+        return samples
+
+    def driving_course(self, drive, *, progressive=False):
+        return Navigator(self.track, staged=True, high_speed=True, curve_samples=self.curve_samples(drive), assist=True,
                          progressive=progressive)
 
     @staticmethod

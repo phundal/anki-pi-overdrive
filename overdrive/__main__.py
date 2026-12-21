@@ -206,7 +206,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--drive", action="store_true", help="open free drive directly")
     modes.add_argument("--race", action="store_true", help="open the race lobby with Quick Lineup")
-    modes.add_argument("--calibrate", action="store_true", help="open fixed-speed and progressive calibration")
+    modes.add_argument("--calibrate", action="store_true", help="open calibration and data collection")
     parser.add_argument("--speed", type=int, help="fixed-speed calibration in mm/s (200–300, default 300)")
     parser.add_argument("--laps", type=int, default=DEFAULT_LAPS, help="race or calibration lap target (default 5)")
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")

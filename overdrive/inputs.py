@@ -240,7 +240,7 @@ class Inputs:
             if not pressed or pressed != hit:
                 return
             if hit == "start_run" and c.calibrate and c.race.phase == "Test setup":
-                driver = c.players[c.race.roster[0]-1] if c.race.progressive else c.focus
+                driver = c.players[c.race.roster[0]-1] if c.race.single_vehicle else c.focus
                 c.command(driver, "confirm")
             elif hit == "start_scan" and c.mapper.phase == "Scan setup":
                 c.command(c.players[c.mapper.scout-1], "confirm")
@@ -268,10 +268,10 @@ class Inputs:
             elif action == "select" and not c.focus.drive and value < len(c.cars):
                 c.focus.cursor = value
                 c.warning = False
-            elif c.calibrate and action == "ceiling":
-                c.race.set_value("ceiling", value)
+            elif c.calibrate and action in ("ceiling", "mode"):
+                c.race.set_value(action, value)
             elif c.calibrate and action in ("field", "step"):
-                c.race.set_value(value, getattr(c.race, value) + (rest[0] if rest else 0))
+                c.race.adjust(rest[0] if rest else 0, value)
         elif c.calibrate and hit in ("defaults", "mark", "prepare", "test_mode"):
             c.command(c.focus, hit)
 
