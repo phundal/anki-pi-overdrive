@@ -50,7 +50,8 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         self.c.choose(self.p)
         self.assertTrue(d.armed)
         self.p.sample(1, 0, monotonic())
-        await until(lambda: d._client.target == wire.MAX_SPEED)
+        await until(lambda: d._client.target == 650)
+        self.assertEqual(d._client.acceleration, 975)
         self.p.sample(1, 1, monotonic())
         await until(lambda: d._client.target == 0)
         self.assertEqual(d._client.written[-1], wire.STOP)
@@ -58,6 +59,37 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         self.p.sample(1, 0, monotonic())
         self.assertFalse(d.armed)
         self.assertEqual(d.target, 0)
+
+    async def test_speed_presets_and_automatic_movement(self):
+        for limit, accel in ((500, 750), (650, 975), (800, 1200)):
+            with self.subTest(limit=limit):
+                c = Console(True, speed_limit=limit)
+                self.addAsyncCleanup(c.shutdown)
+                p = c.players[0]
+                c.choose(p)
+                await until(lambda: p.drive.ready)
+                p.sample(0, 0, monotonic())
+                c.choose(p)
+                client = p.drive._client
+                p.sample(.07, 0, monotonic())
+                self.assertEqual(p.drive.target, 0)
+                p.sample(.535, 0, monotonic())
+                self.assertLessEqual(abs(p.drive.target - limit/2), 5)
+                p.sample(1, 0, monotonic())
+                await until(lambda: client.target == limit)
+                self.assertEqual(client.acceleration, accel)
+                p.sample(1, 1, monotonic())
+                await until(lambda: client.target == 0)
+                self.assertEqual(client.written[-1], wire.STOP)
+                p.sample(0, 0, monotonic())
+                p.drive.formation_speed(300)
+                p.sample(1, 0, monotonic())
+                await until(lambda: client.target == 300)
+                self.assertEqual(client.acceleration, 750)
+                with self.assertRaises(ValueError):
+                    p.drive.formation_speed(301)
+                c.stop_all()
+                await until(lambda: client.target == 0)
 
     async def test_one_press_one_lane_and_opposite(self):
         d = await self.moving()
@@ -164,6 +196,26 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         self.c.poll()
         self.assertIsNone(p2.drive)
         self.assertTrue(self.c.warning)
+
+    async def test_reports_compare_selected_target_with_vehicle_readings(self):
+        def position(speed):
+            return wire.packet(0x27, bytes(6) + speed.to_bytes(2, "little"))
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "trial.csv"
+            with Recorder(path, True) as trace:
+                Console(True, trace, speed_limit=800)
+                trace("car", "claim", "P1 Dynamo")
+                trace("car", "tx", wire.speed(300).hex())
+                trace("car", "rx", position(304).hex())
+                trace("car", "tx", wire.speed(800).hex())
+                trace("car", "rx", (position(780) + position(810) + wire.packet(0x36, bytes(6))).hex())
+                trace("car", "tx", wire.STOP.hex())
+                trace("car", "rx", position(0).hex())
+            report = summarize(path)
+            self.assertIn("Full throttle target 800 mm/s", report)
+            self.assertIn("median reported speed 795 mm/s (2 position reports)", report)
+            self.assertIn("peak 810 mm/s", report)
 
     async def test_trace_and_summary(self):
         with tempfile.TemporaryDirectory() as folder:

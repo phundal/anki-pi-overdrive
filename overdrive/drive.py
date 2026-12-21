@@ -21,7 +21,10 @@ LANE_AGE = 0.8
 
 
 class Drive:
-    def __init__(self, vehicle: Vehicle, fault, trace=None):
+    def __init__(self, vehicle: Vehicle, fault, trace=None, *, speed_limit=wire.DEFAULT_LIMIT):
+        if speed_limit not in wire.SPEED_LIMITS:
+            raise ValueError("Unknown driving speed limit.")
+        self.speed_limit = speed_limit
         self.vehicle = vehicle
         self.telemetry = wire.Telemetry(charging=vehicle.charging)
         self.fault = fault
@@ -208,7 +211,7 @@ class Drive:
                 self.fault("Automatic drive stopped by brake. Check all vehicles.")
             return
         demand = max(0.0, min(1.0, (throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
-        target = 0 if brake > DEAD_ZONE else 10 * round(wire.MAX_SPEED * demand / 10)
+        target = 0 if brake > DEAD_ZONE else 10 * round(self.speed_limit * demand / 10)
         self._target(target, now)
 
     def _target(self, target, now):
@@ -324,7 +327,9 @@ class Drive:
                 self.need_stop = False
                 sent = wire.STOP
             if self.armed and not self.closing:
-                cmd = wire.speed(self.target, brake=self.brake > DEAD_ZONE)
+                # Preserve the original 2/3 second ramp to full R2 at every limit.
+                acceleration = 750 if self.automatic else self.speed_limit * 3 // 2
+                cmd = wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration)
                 if cmd != sent and (not self.target or now - last_send >= 0.045):
                     await self._send(cmd)
                     sent, last_send = cmd, now

@@ -6,8 +6,6 @@ from time import monotonic
 
 import pygame as pg
 
-from .protocol import MAX_SPEED
-
 SIZE = 1280, 800
 BG = "#0c1016"
 CARD = "#161c25"
@@ -240,7 +238,7 @@ class Display:
                          78, TEXT, "big", limit=200)
             tag(s, "MM/S", 447+width, 283)
             target = d.target if d else 0
-            tag(s, f"TARGET  {target} / {MAX_SPEED}", 440, 325)
+            tag(s, f"TARGET  {target} / {c.speed_limit}", 440, 325)
             gauge(s, 440, 365, "R2  GAS", p.gas, accent)
             gauge(s, 633, 365, "L2  BRAKE", p.brake, RED)
         box(s, 440, 429, 352, 1, BORDER, 0)

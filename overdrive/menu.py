@@ -6,6 +6,7 @@ from .calibration_view import control
 from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
                       box, text, tag, emblem, vehicle_icon)
 from .inputs import ACTIONS, KEYS
+from .protocol import DEFAULT_LIMIT, SPEED_LIMITS
 from .reports import Reports
 
 MODES = {
@@ -48,6 +49,7 @@ class Menu:
         self.demo = self.pads_only = False
         self.laps = self.cal_laps = DEFAULT_LAPS
         self.speed = DEFAULT_SPEED
+        self.speed_limit = DEFAULT_LIMIT
         self.focus = "modes"
         self.reports = None
         self.warning = ""
@@ -57,8 +59,10 @@ class Menu:
         fields = ["modes", "source"]
         if self.mode == "race":
             fields.extend(("laps", "lineup"))
-        if self.demo and self.mode in ("race", "drive"):
-            fields.append("pads")
+        if self.mode in ("race", "drive"):
+            if self.demo:
+                fields.append("pads")
+            fields.append("limit")
         return fields + ["open"]
 
     def event(self, event, view, viewport):
@@ -92,6 +96,8 @@ class Menu:
             field, value = action
             if field == "mode":
                 self.mode, self.focus = value, "modes"
+            elif field == "limit":
+                self.speed_limit, self.focus = value, field
             else:
                 self.focus = field
                 self.adjust(value)
@@ -123,6 +129,10 @@ class Menu:
             self.laps = max(1, self.laps + direction)
         elif self.focus == "lineup":
             self.quick = direction < 0
+        elif self.focus == "limit":
+            index = SPEED_LIMITS.index(self.speed_limit) + direction
+            if 0 <= index < len(SPEED_LIMITS):
+                self.speed_limit = SPEED_LIMITS[index]
 
     def draw(self, view, pads):
         s = view.canvas
@@ -172,28 +182,37 @@ class Menu:
             s.blit(sprite, (1141 - i*36, 137+i*37))
         box(s, 604, 241, 608, 1, BORDER, 0)
 
-        def row(field, y, name, choices=None, selected=False):
+        fields = self.fields
+        start, pitch, height = 276, 80, 48
+        if self.mode == "race":
+            start, pitch, height = (253, 57, 44) if self.demo else (258, 68, 48)
+
+        def row(field, name, choices=None, selected=False):
+            y = start + pitch * (fields.index(field) - 1)
             if self.focus == field:
-                box(s, 594, y-10, 628, 68, TEXT, 11, 2)
-            text(s, name, 610, y+12, 20, TEXT, "bold")
+                box(s, 594, y-6, 628, height+12, TEXT, 11, 2)
+            text(s, name, 610, y+height//2-12, 20, TEXT, "bold")
             if choices:
+                step = 408 // len(choices)
                 for i, title in enumerate(choices):
                     color = AMBER if field == "source" and i else MINT
-                    control(view, title, 812+i*204, y, 194, (field, 1 if i else -1),
-                            color if i == selected else SUB, BG if i == selected else TEXT, height=48)
+                    value = title if field == "limit" else (1 if i else -1)
+                    control(view, str(title), 812+i*step, y, step-10, (field, value),
+                            color if i == selected else SUB, BG if i == selected else TEXT, height=height)
             else:
-                control(view, "−", 812, y, 88, ("laps", -1), enabled=self.laps > 1, height=48)
-                control(view, "+", 1122, y, 88, ("laps", 1), height=48)
-                text(s, str(self.laps), 1028, y+6, 29, TEXT, "bold", right=True)
+                control(view, "−", 812, y, 88, ("laps", -1), enabled=self.laps > 1, height=height)
+                control(view, "+", 1122, y, 88, ("laps", 1), height=height)
+                text(s, str(self.laps), 1028, y+height//2-18, 29, TEXT, "bold", right=True)
 
-        row("source", 258 if self.mode == "race" else 276, "Session type" if self.mode == "reports" else "Vehicles",
+        row("source", "Session type" if self.mode == "reports" else "Vehicles",
             ("Real cars", "Simulator"), self.demo)
-        if "laps" in self.fields:
-            row("laps", 326, "Scored laps")
-            row("lineup", 394, "Race start", ("Quick Lineup", "Formation Lap"), not self.quick)
-        if "pads" in self.fields:
-            row("pads", 462 if self.mode == "race" else 356, "Controls", ("Keyboard P1", "Controllers only"),
-                self.pads_only)
+        if "laps" in fields:
+            row("laps", "Scored laps")
+            row("lineup", "Race start", ("Quick Lineup", "Formation Lap"), not self.quick)
+        if "pads" in fields:
+            row("pads", "Controls", ("Keyboard P1", "Controllers only"), self.pads_only)
+        if "limit" in fields:
+            row("limit", "Top speed (mm/s)", SPEED_LIMITS, SPEED_LIMITS.index(self.speed_limit))
         if self.mode == "race":
             lines = ("Each vehicle stops at the next stripe." if self.quick else
                      "Everyone drives one unscored lap before lining up.",

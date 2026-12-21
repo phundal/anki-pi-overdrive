@@ -104,7 +104,10 @@ def race_panel(view, c, now):
     lobby = not c.calibrate and r.phase == "Lobby"
     label = "SHARED TRACK   /   " + r.method.upper() if lobby else "TRACK MAP"
     tag(s, "LIVE SCAN" if scanning or learning else label, 440, 121, MINT)
-    text(s, f"{len(tiles)} PIECES", 1219, 121, 16, MUTED, "mono", right=True)
+    detail = f"{len(tiles)} PIECES"
+    if not scanning and not c.calibrate:
+        detail = f"RACE LIMIT  {c.speed_limit} MM/S   /   {detail}"
+    text(s, detail, 1219, 121, 16, MUTED, "mono", right=True)
     markers = []
     if course:
         for q in r.drivers:

@@ -10,6 +10,7 @@ from time import monotonic
 from . import discovery, simulator
 from .calibration import Calibration
 from .drive import Drive
+from .protocol import DEFAULT_LIMIT
 from .race import Race
 from .saved_track import TrackStore, encode
 
@@ -34,11 +35,14 @@ class Player:
 
 class Console:
     def __init__(self, demo=False, trace=None, *, pads_only=False, race=False, laps=5,
-                 calibrate=False, speed=300, quick=False, storage=None):
+                 calibrate=False, speed=300, quick=False, storage=None, speed_limit=DEFAULT_LIMIT):
         self.demo = demo
         self.calibrate = calibrate
         self.keyboard = demo and not pads_only and not calibrate
         self.trace = trace
+        self.speed_limit = speed_limit
+        if trace and not calibrate:
+            trace("", "speed_limit", str(speed_limit))
         self.players = [Player(n) for n in range(1, 5)]
         self.focus = self.players[0]
         self.cars = []
@@ -191,7 +195,7 @@ class Console:
         else:
             from bleak import BleakClient
             factory = BleakClient
-        drive = Drive(vehicle, self.stop_all, self.trace)
+        drive = Drive(vehicle, self.stop_all, self.trace, speed_limit=self.speed_limit)
         if self.race:
             drive.on_position = lambda t: self.race.position(player, t)
             drive.on_transition = lambda t: self.race.transition(player, t)

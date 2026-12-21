@@ -19,7 +19,21 @@ During a session, click **Home**, press **Esc** or use **Share** on the controll
 
 ![Simulated car and three trucks in the drive test](docs/test-drive.png)
 
-The screenshot shows illustrative vehicles and readings. Your garage is populated by the latest scan. The road shows the selected vehicle’s estimated lane. The number above the throttle bars comes from reported speed. The target is the speed requested by the controller.
+The screenshot shows illustrative vehicles and readings. Your garage is populated by the latest scan. The road shows the selected vehicle’s estimated lane. The number above the throttle bars comes from reported speed. **Target** shows the current request and the selected limit.
+
+## Choose a driving speed
+
+On **Home → Free drive** or **Home → Race**, choose **Top speed (mm/s)** before opening the session. Click a number or use D-pad left/right. The setting applies to all drivers, including keyboard practice. It carries between these modes until you quit Trackside.
+
+| Full R2 target | Compared with the original limit | Suggested use |
+| --- | --- | --- |
+| 500 mm/s | Original | First test, unfamiliar vehicle or frequent track losses |
+| **650 mm/s** | **30% higher** | **Default** for driving and racing |
+| 800 mm/s | 60% higher | Try one car after checking turns and braking at 650 |
+
+The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and calibration still use at most 300 mm/s. Slow recovery still caps the target at 180 mm/s.
+
+After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 
 ## Collect calibration data
 
@@ -118,12 +132,12 @@ Click a player card to inspect that driver. Each pad always controls its own veh
 ## What this build covers
 
 - BLE discovery, firmware handshake, requested light flash, battery voltage, measured speed, position report count, piece ID and lane estimate. Live scans show nearby devices only. A persistent registry of your 11 vehicles is a later step.
-- R2 uses a 7% dead zone and a **500 mm/s** target limit for first tests. L2 above the dead zone requests zero speed with stronger deceleration and takes priority over R2. Release R2 before lifting L2 to stay stopped.
+- R2 uses a 7% dead zone and scales to the selected [top speed](#choose-a-driving-speed). L2 above the dead zone requests zero speed with stronger deceleration and takes priority over R2. Release R2 before lifting L2 to stay stopped.
 - A lane change needs forward motion and a recent optical reading on a supported piece. Wait for the car to settle between taps. Unsupported pieces, missing direction data and track edges inhibit changes.
 - One connection at a time during setup, then up to four simultaneous control sessions. One pad per vehicle. Unplugging an assigned controller, losing focus, losing a link, a stalled input loop or missing position updates under throttle requests a stop for reachable vehicles.
 - Each driving session creates a timestamped CSV under `logs/`. Hardware logs start with `drive-` and simulations with `demo-`. **Reports** summarizes firmware, voltage, report gaps, speed writes, lane requests and disconnects. A completed write shows what the Mac sent. Confirm the physical response by observation.
 
-**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. Big Bang, Nuke and Guardian logs provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Automated race trials used simulated vehicles. The physical stopping distance, full race, truck calibration, four concurrent links and 2015 Intel Mac with TV still need hands-on trials.
+**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. Big Bang, Nuke and Guardian logs provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Automated race trials used simulated vehicles. The higher speed settings, physical stopping distance, full race, truck calibration, four concurrent links and 2015 Intel Mac with TV still need hands-on trials.
 
 ## Terminal options
 

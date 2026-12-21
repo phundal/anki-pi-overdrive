@@ -9,7 +9,7 @@
 - [ ] Build a flat [MicroLoop](https://support.anki.bot/article/243-the-modular-track) with the start/finish piece, one straight opposite it and two curves at each end. Use the floor with clear space around the loop. Omit the Power Zone and jumps.
 - [ ] Keep other vehicles asleep. Close phone apps that might connect to the vehicle. Plug a DualShock 4 directly into USB using a **data** cable. Use a powered data hub later for four controllers.
 - [ ] Double-click **Trackside.command**. To test the pad first, choose **Free drive → Simulator → Controllers only → Open free drive**. Verify R2, L2 and the D-pad against a simulated car. Press **Esc** to return Home.
-- [ ] Choose **Free drive → Real cars → Open free drive** and look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
+- [ ] Choose **Free drive → Real cars**, select **500** under **Top speed (mm/s)** for this first check, then click **Open free drive**. Look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
 
 ## Check one vehicle
 
@@ -24,6 +24,10 @@
 | Evidence | Press **Esc**. Choose **Reports → Real cars → View reports**. Record the file name, vehicle, firmware, observations and any issue. Repeat with the truck. |
 
 **If anything goes wrong, press Space or Options and watch every vehicle.** A car that lost its link may keep moving. Wait until all vehicles are stationary before reaching onto the track. The software has no independent hardware kill switch. A Bluetooth write, zero target or blank speed display cannot confirm a physical stop.
+
+## Try a higher speed
+
+With one charged car, select **650** on Home and repeat the Free drive checks. Ease into R2 on a straight and brake earlier. Check that it holds its lane through the curves and stops reliably. In **Reports**, compare the full throttle target, median reported speed and position gaps. Try **800** only after a clean test at 650. Return to a lower setting if the vehicle slides or loses track readings. The limit applies to every player and resets to 650 when you reopen the app.
 
 ## Troubleshooting
 

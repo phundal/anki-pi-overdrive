@@ -19,11 +19,13 @@ class RecoveryTests(unittest.TestCase):
         for module in ("drive", "race"):
             self.enterContext(patch(f"overdrive.{module}.monotonic", lambda: self.now))
         self.rows = []
-        self.c = Console(race=True, quick=True, trace=lambda *r: self.rows.append((self.now, *r)))
+        self.c = Console(race=True, quick=True, speed_limit=wire.MAX_SPEED,
+                         trace=lambda *r: self.rows.append((self.now, *r)))
         self.r = self.c.race
         self.r.track = make_map()
         self.p = self.c.attach("Mock")
-        self.d = d = self.p.drive = Drive(Vehicle("test", 12, None), self.c.stop_all, self.c.trace)
+        self.d = d = self.p.drive = Drive(Vehicle("test", 12, None), self.c.stop_all, self.c.trace,
+                                          speed_limit=self.c.speed_limit)
         d.ready = True
         d.on_position = lambda t: self.r.position(self.p, t)
         d.on_transition = lambda t: self.r.transition(self.p, t)

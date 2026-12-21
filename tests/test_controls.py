@@ -204,7 +204,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         sdl.SDL_JoystickOpen.restype = ctypes.c_void_p
         pg.display.init()
         pg.display.set_mode((500, 310))
-        c = Console(True, pads_only=True)
+        c = Console(True, pads_only=True, speed_limit=500)
         controls = Inputs(c)
         virtual = []
 

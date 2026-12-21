@@ -7,9 +7,10 @@ import platform
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 from time import monotonic
 
-from .protocol import Telemetry, frames
+from .protocol import Telemetry, frames, packet
 
 
 class Recorder:
@@ -56,29 +57,39 @@ class Stats:
     peak: int = 0
     max_gap: float = 0
     moving_from: float | None = None
+    at_limit: bool = False
+    limit_readings: list[int] = field(default_factory=list)
 
     def track_gap(self, now):
         if self.moving_from is not None:
             self.max_gap = max(self.max_gap, now - self.moving_from)
             self.moving_from = now
 
-    def record(self, when, event, value):
+    def record(self, when, event, value, speed_limit):
         if event == "claim":
             self.player = value
+            self.at_limit = False
         elif event == "lost":
+            self.at_limit = False
             self.losses += 1
             self.track_gap(when)
             self.moving_from = None
         elif event == "rx":
-            prior = self.telemetry.reports
-            self.telemetry.feed(bytes.fromhex(value), when)
-            if self.telemetry.reports != prior:
-                self.track_gap(when)
-            self.peak = max(self.peak, self.telemetry.measured or 0)
+            # A notification can carry several optical readings and a speed reply.
+            for op, body in frames(bytes.fromhex(value)):
+                prior = self.telemetry.reports
+                self.telemetry.feed(packet(op, body), when)
+                if self.telemetry.reports != prior:
+                    self.track_gap(when)
+                    if self.at_limit:
+                        self.limit_readings.append(self.telemetry.measured)
+                self.peak = max(self.peak, self.telemetry.measured or 0)
         elif event == "tx":
             for op, data in frames(bytes.fromhex(value)):
                 if op == 0x24:
-                    if int.from_bytes(data[:2], "little"):
+                    target = int.from_bytes(data[:2], "little")
+                    self.at_limit = target == speed_limit
+                    if target:
                         self.speeds += 1
                         if self.moving_from is None:
                             self.moving_from = when
@@ -93,6 +104,7 @@ class Stats:
 def summarize(path):
     vehicles = {}
     mode, last, warnings = "unknown", 0.0, []
+    speed_limit = None
     with Path(path).open(newline="", encoding="utf-8") as source:
         rows = csv.DictReader(source)
         if rows.fieldnames != ["seconds", "tag", "event", "value"]:
@@ -102,14 +114,18 @@ def summarize(path):
             tag, event, value = row["tag"], row["event"], row["value"]
             if event == "mode":
                 mode = value
+            elif event == "speed_limit":
+                speed_limit = int(value)
             if event == "warning":
                 warnings.append(f"{last:7.2f}s  {value}")
             elif event in ("acquiring", "recovering", "recovered"):
                 warnings.append(f"{last:7.2f}s  {tag}  {event} · {value}")
             if tag:
-                vehicles.setdefault(tag, Stats()).record(last, event, value)
+                vehicles.setdefault(tag, Stats()).record(last, event, value, speed_limit)
     count = len(vehicles)
     lines = [f"Trackside / {mode} / {last:.1f} seconds / {count} vehicle{'s' if count != 1 else ''}"]
+    if speed_limit:
+        lines.append(f"Full throttle target {speed_limit} mm/s")
     for tag, s in vehicles.items():
         s.track_gap(last)
         t = s.telemetry
@@ -118,4 +134,8 @@ def summarize(path):
             f"  {t.reports} position reports, peak {s.peak} mm/s, longest gap under throttle {s.max_gap:.2f}s",
             f"  {s.speeds} speed writes, {s.stops} zero-speed writes, {s.lanes} lane writes, {s.losses} link losses",
         ]
+        if s.limit_readings:
+            count = len(s.limit_readings)
+            lines.append(f"  At {speed_limit} mm/s target, median reported speed {median(s.limit_readings):g} mm/s"
+                         f" ({count} position report{'s' if count != 1 else ''})")
     return "\n".join(lines + warnings)

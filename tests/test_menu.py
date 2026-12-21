@@ -45,6 +45,10 @@ class MenuTests(unittest.TestCase):
 
         click(("source", 1))
         click(("pads", 1))
+        self.assertEqual(self.menu.speed_limit, 650)
+        for speed in (500, 650, 800):
+            click(("limit", speed))
+            self.assertEqual(self.menu.speed_limit, speed)
         for _ in range(4):
             click(("laps", -1))
         self.menu.draw(self.view, 1)
@@ -52,6 +56,8 @@ class MenuTests(unittest.TestCase):
         self.assertEqual((self.menu.laps, self.menu.demo, self.menu.pads_only), (1, True, True))
         self.assertEqual(click("open"), "open")
         click(("mode", "calibrate"))
+        self.assertNotIn("limit", self.menu.fields)
+        self.assertEqual(self.menu.speed, 300)
         self.assertEqual((self.menu.mode, self.menu.cal_laps), ("calibrate", 5))
         self.assertEqual(click("open"), "open")
         with TemporaryDirectory() as root, chdir(root):
@@ -73,9 +79,16 @@ class MenuTests(unittest.TestCase):
         press(pg.CONTROLLER_BUTTON_DPAD_DOWN)
         press(pg.CONTROLLER_BUTTON_DPAD_RIGHT)
         self.assertEqual((self.menu.mode, self.menu.demo, self.menu.pads_only), ("drive", True, True))
+        press(pg.CONTROLLER_BUTTON_DPAD_DOWN)
+        for _ in range(2):
+            press(pg.CONTROLLER_BUTTON_DPAD_RIGHT)
+            self.assertEqual(self.menu.speed_limit, 800)
+        for _ in range(3):
+            press(pg.CONTROLLER_BUTTON_DPAD_LEFT)
+        self.assertEqual(self.menu.speed_limit, 500)
         press(pg.CONTROLLER_BUTTON_B)
         self.assertEqual(self.menu.focus, "modes")
-        for _ in range(3):
+        for _ in range(4):
             press(pg.CONTROLLER_BUTTON_A)
         self.assertEqual(press(pg.CONTROLLER_BUTTON_A), "open")
         self.assertEqual(self.menu.event(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE),
@@ -199,28 +212,31 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             await until(lambda: menu.reports)
             self.assertIn("Dynamo", " ".join(menu.reports.lines))
             keys(pg.K_ESCAPE, pg.K_DOWN, pg.K_RETURN, pg.K_LEFT, pg.K_RETURN, pg.K_LEFT,
-                 pg.K_RETURN, pg.K_RETURN, pg.K_RETURN)
+                 pg.K_RETURN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN)
             await until(lambda: len(sessions) == 2)
             race = sessions[1]
             self.assertFalse(race.demo)
             self.assertEqual(race.race.laps, 4)
+            self.assertEqual(race.speed_limit, 800)
             self.assertTrue(race.race.quick)
             self.assertIsNone(race.scanner)
             self.assertFalse(any(p.drive for p in race.players))
             self.assertIs(pg.display.get_surface(), screen)
             keys(pg.K_ESCAPE)
             await until(lambda: pg.display.get_caption()[0].endswith("Home"))
-            keys(pg.K_DOWN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN)
+            keys(pg.K_DOWN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN)
             await until(lambda: len(sessions) == 3 and sessions[2].players[0].drive.ready)
             free = sessions[2]
             self.assertIsNone(free.race)
             self.assertTrue(free.demo)
+            self.assertEqual(free.players[0].drive.speed_limit, 800)
             self.assertFalse(free.players[0].drive.armed)
             viewport = pg.Rect((0, 0), SIZE).fit(screen.get_rect())
             pos = viewport.x + 679*viewport.width//1280, viewport.y + 41*viewport.height//800
             pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=pos))
             await until(lambda: pg.display.get_caption()[0].endswith("Home"))
             self.assertFalse(free.players[0].drive._client.is_connected)
+            self.assertIn("Full throttle target 800 mm/s", Reports(True).lines)
             pg.event.post(pg.event.Event(pg.QUIT))
 
         with (TemporaryDirectory() as root, chdir(root), redirect_stdout(io.StringIO()),

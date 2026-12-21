@@ -15,7 +15,9 @@ MODELS = {
     18: "Mammoth", 19: "Dynamo", 20: "Nuke Phantom",
 }
 TRUCKS = {15, 16, 17}
-MAX_SPEED = 500  # mm/s. Limit for initial low-speed tests.
+SPEED_LIMITS = (500, 650, 800)  # Manual targets in mm/s, shared by all drivers.
+DEFAULT_LIMIT = 650
+MAX_SPEED = SPEED_LIMITS[-1]  # Application ceiling, independent of vehicle firmware.
 LANES = (-67.5, -22.5, 22.5, 67.5)
 CURVES = frozenset((17, 18, 20, 23, 24, 27))
 STRAIGHTS = frozenset((36, 39, 40, 48, 51))
@@ -47,11 +49,11 @@ LIGHT_ON = packet(0x1D, bytes([0x11]))
 LIGHT_OFF = packet(0x1D, bytes([0x01]))
 
 
-def speed(target: int, *, brake: bool = False) -> bytes:
+def speed(target: int, *, brake: bool = False, acceleration: int = 750) -> bytes:
     # Standard 5-byte payload, including respectRoadPieceSpeedLimit.
     # Do not opt into variants that allow driving without localization.
     target = max(0, min(MAX_SPEED, int(target)))
-    return packet(0x24, struct.pack("<hhB", target, 2500 if brake else 750, 0))
+    return packet(0x24, struct.pack("<hhB", target, 2500 if brake else acceleration, 0))
 
 
 STOP = speed(0, brake=True)
