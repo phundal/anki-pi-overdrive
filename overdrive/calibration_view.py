@@ -166,6 +166,7 @@ def review(view, c):
             text(s, "Place only this vehicle at the stripe.", 440, 320, 18, TEXT)
             text(s, "Clear the track and the space around it.", 440, 349, 18, TEXT)
             text(s, "Stop if it slides or misses the track.", 440, 378, 18, AMBER)
+        text(s, "Cars keep moving when you switch apps.", 440, 400, 16, AMBER, "bold")
     else:
         battery = cars[0].drive.telemetry
         voltage = f"{battery.mv/1000:.2f} V" if battery.mv is not None else "Unknown"

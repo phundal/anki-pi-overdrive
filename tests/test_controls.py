@@ -6,9 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 import unittest
+from unittest.mock import Mock
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
-os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"  # the dummy display has no focus
 os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 
 import pygame as pg
@@ -83,7 +83,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             font.cache_clear()
             pg.quit()
 
-    async def test_calibration_keys_start_mark_and_stop_on_focus_loss(self):
+    async def test_fixed_calibration_continues_across_focus_changes(self):
         pg.display.init()
         pg.font.init()
         pg.display.set_mode(SIZE)
@@ -114,9 +114,28 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(c.race.entries[2].laps, 0)
             Display().draw(c)
             controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            tap(pg.K_2)
+            tap(pg.K_s)
+            for _ in range(10):
+                await asyncio.sleep(.05)
+                controls.sample()
+                c.poll()
+            self.assertFalse(controls.active)
+            self.assertEqual(len(c.race.marks[2]), 1)
+            self.assertFalse(c.warning)
+            self.assertEqual(c.race.phase, "Sampling")
+            self.assertEqual(p.drive.target, 300)
+            self.assertTrue(p.drive.armed)
+            controls.event(pg.event.Event(pg.WINDOWFOCUSGAINED))
+            self.assertEqual([v for _, k, v in log if k == "focus"], ["background", "foreground"])
+            self.assertTrue(p.drive.armed)
+            tap(pg.K_SPACE)
             self.assertEqual(p.drive.target, 0)
+            self.assertFalse(p.drive.armed)
+            controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
             tap(pg.K_c)
             tap(pg.K_RETURN)
+            self.assertEqual(c.race.phase, "Lobby")
             self.assertFalse(p.drive.armed)
             self.assertTrue(any(kind == "trial_end" for tag,kind,value in log))
         finally:
@@ -124,6 +143,85 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             controls.close()
             font.cache_clear()
             pg.quit()
+
+    def test_background_calibration_preserves_brake_and_unplug_stops(self):
+        for stop in ("brake", "unplugged"):
+            with self.subTest(stop=stop):
+                c = Console(True, lambda *event: None, calibrate=True)
+                confirm_map(c)
+                p = c.attach("DualShock 4")
+                p.drive = d = Drive(c.cars[0], c.stop_all, c.trace)
+                d.ready = True
+                controls = Inputs(c)
+                pad = Mock()
+                pad.get_axis.return_value = 0
+                controls.pads[7] = (pad, None, p)
+                try:
+                    controls.sample()
+                    c.command(p, "prepare")
+                    c.command(p, "confirm")
+                    controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+                    pad.get_axis.side_effect = lambda axis: 32767 if axis == pg.CONTROLLER_AXIS_TRIGGERRIGHT else 0
+                    controls.sample()
+                    controls.event(pg.event.Event(pg.CONTROLLERBUTTONDOWN, instance_id=7,
+                                                  button=pg.CONTROLLER_BUTTON_A))
+                    c.poll()
+                    self.assertEqual((d.armed, d.target, p.gas), (True, 300, 0))
+                    self.assertFalse(c.race.marks[p.number])
+                    if stop == "brake":
+                        pad.get_axis.side_effect = None
+                        pad.get_axis.return_value = 32767
+                    else:
+                        pad.attached.return_value = False
+                    controls.sample()
+                    c.poll()
+                    self.assertFalse(d.armed)
+                    self.assertEqual(d.target, 0)
+                    self.assertIn(stop, c.message)
+                finally:
+                    controls.close()
+
+    def test_delayed_focus_event_preserves_calibration_watchdog_stop(self):
+        events = []
+        c = Console(True, lambda *row: events.append(row), calibrate=True)
+        confirm_map(c)
+        p = c.focus
+        p.drive = d = Drive(c.cars[0], c.stop_all, c.trace)
+        d.ready = True
+        controls = Inputs(c)
+        try:
+            controls.sample()
+            c.command(p, "prepare")
+            c.command(p, "confirm")
+            self.assertTrue(d.armed)
+            d.last_input -= 1
+            controls.sample()
+            controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            controls.event(pg.event.Event(pg.WINDOWFOCUSGAINED))
+            self.assertFalse(d.armed)
+            self.assertIn("Input stalled", c.message)
+            self.assertEqual([v for _, k, v in events if k == "trial_end"], [c.message])
+        finally:
+            controls.close()
+
+    def test_calibration_scout_still_stops_on_focus_loss(self):
+        c = Console(True, lambda *event: None, calibrate=True)
+        p = c.focus
+        p.drive = d = Drive(c.cars[0], c.stop_all, c.trace)
+        d.ready = True
+        controls = Inputs(c)
+        try:
+            controls.sample()
+            c.command(p, "map")
+            c.command(p, "confirm")
+            self.assertEqual(c.mapper.phase, "Scanning")
+            self.assertTrue(d.armed)
+            controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            self.assertFalse(d.armed)
+            self.assertEqual(d.target, 0)
+            self.assertIn("Window inactive", c.message)
+        finally:
+            controls.close()
 
     async def test_mouse_only_settings_review_start_and_cancel(self):
         pg.display.init()
@@ -238,6 +336,11 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(p.drive.target, 800)
             view.draw(c)
             controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            controls.sample()
+            c.poll()
+            self.assertTrue(p.drive.testing)
+            self.assertEqual(p.drive.target, 800)
+            controls.event(pg.event.Event(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_START))
             self.assertFalse(p.drive.armed)
             view.draw(c)
             await c.shutdown()
@@ -248,7 +351,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             view.draw(reopened)
             history = reopened.race.profiles.on_track(reopened.cars[5], reopened.mapper.track)
             self.assertEqual(len(history), 1)
-            self.assertIn("Window inactive", history[0]["result"])
+            self.assertIn("Test stopped", history[0]["result"])
             self.assertEqual(history[0]["laps"], [])
         finally:
             await c.shutdown()

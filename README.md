@@ -82,6 +82,8 @@ Choose **Free drive** and complete the track check. Click **Driver check** in th
 
 On Home, choose **Calibration**, select **Real cars** or **Simulator** and click **Open calibration**. Complete the [track check](#check-the-track) to reach Run settings. Each session has its own recording.
 
+**Cars keep moving when you switch apps during a fixed-speed or progressive run.** Use **Command-Tab** on Mac. Minimizing the window can trigger an input timeout. Keep watching the track. Use **Options** or **L2** on a connected controller to stop from the background. To use **Space** or **Stop**, switch back to Trackside first.
+
 ### Progressive speed test
 
 Choose **Progressive** in Run settings. Connect one vehicle and place it just before the start stripe. Select a ceiling of **800**, **1,000**, **1,200** (default) or **1,500 mm/s**. Clear the track and surrounding area. Choose **Review run**, verify the car and plan, then **Start run**. Stay at the controls and press **Space**, **Options** or **L2** if the car slides or leaves the track.
@@ -213,7 +215,7 @@ Click a player card to inspect that driver. Each pad always controls its own veh
 - BLE discovery, firmware handshake, requested light flash, battery voltage, measured speed, position report count, piece ID and lane estimate. Live scans show nearby devices only. A persistent registry of your 11 vehicles is a later step.
 - R2 uses a 7% dead zone and scales to the selected [top speed](#choose-a-driving-speed). L2 above the dead zone requests zero speed with stronger deceleration and takes priority over R2. Release R2 before lifting L2 to stay stopped.
 - A lane change needs forward motion and a recent optical reading on a supported piece. Wait for the car to settle between taps. Unsupported pieces, missing direction data and track edges inhibit changes.
-- One connection at a time during setup, then up to four simultaneous control sessions. One pad per vehicle. Unplugging an assigned controller, losing focus, losing a link, a stalled input loop or missing position updates under throttle requests a stop for reachable vehicles.
+- One connection at a time during setup, then up to four simultaneous control sessions. One pad per vehicle. Unplugging an assigned controller, losing a link, a stalled input loop or missing position updates under throttle requests a stop for reachable vehicles. Switching apps also requests a stop during track scans, lineup, races, driver checks and free drive.
 - Each driving session creates a timestamped CSV under `logs/`. Hardware logs start with `drive-` and simulations with `demo-`. **Reports** summarizes firmware, voltage, report gaps, speed writes, lane requests and disconnects. A completed write shows what the Mac sent. Confirm the physical response by observation.
 
 **Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. Big Bang, Nuke and Guardian logs provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Virtual controllers and simulated vehicles exercised one, two and four drivers, including braking, steering and controller removal. A separate test drops one simulated vehicle link. The higher speed settings, physical stopping distance, full race, truck calibration, four concurrent BLE links and 2015 Intel Mac with TV still need hands-on trials.

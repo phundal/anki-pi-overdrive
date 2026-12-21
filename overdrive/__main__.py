@@ -15,6 +15,9 @@ from .console import Console
 from .session import Recorder
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+# Keep Options and L2 available during autonomous calibration. Inputs gates
+# ordinary controller actions when another window has focus.
+os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"
 
 
 async def list_vehicles(demo):
@@ -82,6 +85,9 @@ async def window(console=None, fullscreen=False, display=0, *, options=None):
                                                       pg.WINDOWFOCUSLOST, pg.WINDOWFOCUSGAINED):
                     continue
                 inputs.event(event)
+                if not inputs.active and event.type in (pg.KEYDOWN, pg.CONTROLLERBUTTONDOWN):
+                    # Stop controls were handled above. Ignore TV and Home shortcuts.
+                    continue
                 if event.type == pg.KEYDOWN and event.key == pg.K_f:
                     action = "tv"
                 elif current:

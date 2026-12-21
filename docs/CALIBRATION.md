@@ -18,7 +18,11 @@ Complete the [track check](../README.md#check-the-track) before setting up any t
 
 The keyboard shortcuts are **S** to find cars, **Up / Down** to choose, **Return** to connect, **C** to review and **Return** again to start.
 
-Fixed-speed runs can request 1–20 laps at 200–300 mm/s. Both tests use confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Loss of window focus, stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
+**Switching apps during a run** leaves fixed-speed and progressive calibration running. The cars keep moving, progressive targets still increase after verified laps and Trackside keeps recording. Stay with the track. Use **Options** or **L2** on a connected controller to request a stop from the background. Switch back to Trackside to use **Space**, click **Stop**, mark a crossing or start another test. Switching apps during a track scan still stops the scout.
+
+On a Mac, use **Command-Tab** and leave the Trackside window open. Minimizing the window can pause input processing long enough to trigger the 0.4-second input timeout. If you see **Input stalled**, check that the car stopped before setting up a new run.
+
+Fixed-speed runs can request 1–20 laps at 200–300 mm/s. Both tests use confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
 
 ### Startup readings
 
@@ -36,7 +40,7 @@ The first wheel reading can include travel from before a stop. An optical 33 fol
 
 The first lap still needs enough optical readings to establish a fresh reference. If Trackside reports too few optical checks, centre the car in its lane and check the reader and track before retrying. Earlier runs starting at 650 mm/s remain available in the vehicle profile and Reports.
 
-**Restarting after a stop** works best with the reader far enough behind the stripe to read the approach. Try about 20 cm of space if the first code is missed. Trackside checks partial wheel readings against the stripe or the first mapped tile before it starts counting. Keep Trackside in front throughout the run. Switching windows stops the car.
+**Restarting after a stop** works best with the reader far enough behind the stripe to read the approach. Try about 20 cm of space if the first code is missed. Trackside checks partial wheel readings against the stripe or the first mapped tile before it starts counting.
 
 **Repeat after drift** means the car changed lanes or its lane was still uncertain at the stripe. Trackside follows the new lane without sending a steering command. It keeps the speed constant for one more lap. If the repeat also ends with a lane change or unresolved reading, Trackside requests a stop. Mixed laps stay out of the verified results and curve training. The profile records them under `repeats`. Each speed sample includes the starting and ending lanes and minimum and maximum optical offsets in millimetres. The section export records the last optical offset, nearest lane and confirmed lane.
 

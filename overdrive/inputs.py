@@ -83,6 +83,33 @@ class Inputs:
                 self.console.detach(player)
             pad.quit()
 
+    @property
+    def calibrating(self):
+        # Only a confirmed run can keep moving. A scout scan in Calibration
+        # uses the same foreground-only rules as scans in other modes.
+        c = self.console
+        return c is not None and c.calibrate and c.race.phase == "Sampling"
+
+    def _focus_changed(self, active):
+        if active == self.active:
+            return
+        self.active = active
+        c = self.console
+        if self.calibrating and c.trace:
+            c.trace("", "focus", "foreground" if active else "background")
+        if active:
+            self.sample()
+            return
+        self.drag = self.pressed = None
+        if not c or self.calibrating:
+            return
+        # Input sampling can already have stopped a stalled run before SDL
+        # delivers focus loss. Preserve the result and the original reason.
+        if (c.calibrate and c.race.phase in ("Lobby", "Complete")
+                and not any(p.drive.armed for p in c.race.drivers)):
+            return
+        c.stop_all("Window inactive. Re-arm when ready.")
+
     def sample(self):
         if not self.console:
             return
@@ -101,7 +128,7 @@ class Inputs:
                     self.pads[instance] = (pad, joystick, player)
                 gas = trigger(pad.get_axis(pg.CONTROLLER_AXIS_TRIGGERRIGHT))
                 brake = trigger(pad.get_axis(pg.CONTROLLER_AXIS_TRIGGERLEFT))
-                player.sample(gas if self.active else 0, brake if self.active else 0, now)
+                player.sample(gas if self.active else 0, brake if self.active or self.calibrating else 0, now)
             except PAD_ERRORS:
                 self.remove(instance)
         if self.console.calibrate:
@@ -121,17 +148,8 @@ class Inputs:
                 self.warn("Unmapped input. Check your USB data cable and controller.")
         elif event.type == pg.CONTROLLERDEVICEREMOVED:
             self.remove(event.instance_id)
-        elif event.type == pg.WINDOWFOCUSLOST:
-            self.active = False
-            self.drag = self.pressed = None
-            if self.console:
-                self.console.stop_all("Window inactive. Re-arm when ready.")
-        elif event.type == pg.WINDOWFOCUSGAINED:
-            self.active = True
-            if (self.console and self.console.calibrate and not self.console.race.drivers
-                    and self.console.message.startswith("Window inactive.")):
-                self.console.warning = False
-            self.sample()
+        elif event.type in (pg.WINDOWFOCUSLOST, pg.WINDOWFOCUSGAINED):
+            self._focus_changed(event.type == pg.WINDOWFOCUSGAINED)
         elif not self.console:
             return
         elif event.type == pg.CONTROLLERBUTTONDOWN:
@@ -153,27 +171,28 @@ class Inputs:
                 test = self.console.race
                 if test.phase == "Sampling" or (test.phase == "Complete" and monotonic()-test.since < 2):
                     action = "mark"
-            if action == "stop":
+            if action == "stop" and (self.active or self.calibrating):
                 self.console.stop_all()
             elif action and self.active and event.instance_id in self.pads and self.pads[event.instance_id][2]:
                 self.console.command(self.pads[event.instance_id][2], action)
         elif event.type == pg.KEYDOWN and not getattr(event, "repeat", False):
             if event.key == pg.K_SPACE:
                 self.console.stop_all()
+            elif not self.active:
+                return
             elif event.key == pg.K_s:
                 self.console.scan()
-            elif (self.active and not self.console.race and not self.console.track_step
-                  and event.key in (pg.K_d, pg.K_c)):
+            elif not self.console.race and not self.console.track_step and event.key in (pg.K_d, pg.K_c):
                 self.console.command(self.console.focus, "check_view" if event.key == pg.K_d else "check_start")
-            elif (self.active and event.key == pg.K_RETURN and self.console.track_step == "review"
+            elif (event.key == pg.K_RETURN and self.console.track_step == "review"
                   and self.console.mapper.phase == "Lobby"):
                 self.console.accept_track()
-            elif self.active and event.key == pg.K_t and self.console.track_step:
+            elif event.key == pg.K_t and self.console.track_step:
                 c = self.console
                 c.command(c.players[0] if c.keyboard else c.focus, "map")
-            elif event.key == pg.K_l and self.active and self.console.race and not self.console.calibrate:
+            elif event.key == pg.K_l and self.console.race and not self.console.calibrate:
                 self.console.command(self.console.focus, "lineup")
-            elif self.console.calibrate and self.active:
+            elif self.console.calibrate:
                 c = self.console
                 if event.key in SLOTS:
                     p = c.players[SLOTS.index(event.key)]
@@ -185,7 +204,7 @@ class Inputs:
                     action = CALIBRATION_KEYS.get(event.key, KEYS.get(event.key))
                     if action:
                         c.command(c.focus, action)
-            elif self.console.keyboard and event.key in KEYS and self.active:
+            elif self.console.keyboard and event.key in KEYS:
                 self.console.command(self.console.players[0], KEYS[event.key])
 
     def pointer(self, event, view, viewport):
