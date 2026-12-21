@@ -227,8 +227,7 @@ class Menu:
             row("limit", "Top speed (mm/s)", SPEED_LIMITS, SPEED_LIMITS.index(self.speed_limit))
             row("turbo", "Turbo duration", TURBO_DURATIONS, TURBO_DURATIONS.index(self.turbo_seconds))
         if self.mode == "race":
-            lines = ("Each vehicle aims its front bumper at the next stripe." if self.quick else
-                     "Everyone drives one unscored lap before lining up.",
+            lines = ("Two drivers draw lanes 2 and 3 and run one formation lap.",
                      "One shared map. Rescan in the lobby if the layout changes.")
         elif self.mode == "reports":
             lines = ("Browse saved sessions, including interrupted runs.",

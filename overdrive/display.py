@@ -490,6 +490,13 @@ class Display:
                 controls = ("Left / Right  Brake earlier / later next time     Enter  Confirm     Space  Stop"
                             if p.pad == "Keyboard" else
                             "D-pad left / right  Brake earlier / later next time     Cross  Confirm     Options  Stop")
+            if c.race.pair and c.race.phase == "Lobby" and c.race.track:
+                controls = ("T  Rescan     Enter  Connect / ready     Backspace  Release     Space  Stop"
+                            if p.pad == "Keyboard" else
+                            "Square  Rescan     Cross  Connect / ready     Triangle  Cars     Circle  Release     Options  Stop")
+            if c.race.phase == "Countdown" or (c.race.pair and c.race.phase in ("Formation", "Lineup")):
+                controls = ("Up  Accelerate on green     Space  Stop all" if p.pad == "Keyboard" else
+                            "R2  Accelerate on green     Options / Space  Stop all")
         if d and d.armed and not d.automatic and (not c.race or c.race.phase == "Racing"):
             controls = driving_controls(c, p.pad == "Keyboard")
         if c.calibrate:

@@ -127,9 +127,7 @@ The [calibration guide](docs/CALIBRATION.md) covers multiple cars, controller bu
 
 ## Start a race from the line
 
-Choose **Race → Real cars** or **Race → Simulator**, set **Scored laps**, choose the start method and click **Open race lobby**. For a first practice race, choose **Simulator**, **Keyboard P1** and one scored lap.
-
-![Race lobby with one shared map and the two start methods](docs/lineup-settings.png)
+Choose **Race → Real cars** or **Race → Simulator**, set **Scored laps** and click **Open race lobby**. For a first practice race, choose **Simulator**, **Keyboard P1** and one scored lap.
 
 ### One scout for the whole grid
 
@@ -139,7 +137,23 @@ Choose **Race → Real cars** or **Race → Simulator**, set **Scored laps**, ch
 
 ### Line up and start
 
+#### Two drivers
+
+With two controllers in Race, Trackside always runs a formation lap, regardless of the Home setting. Each driver connects a different car. Leave both cars on the verified loop in the scan direction with room to move. They can start on different pieces. There is no need to stage them at the stripe.
+
+1. Check that both player cards show the correct cars. Clear the track and release both triggers. Each driver presses **✕** to ready up. **The second ready press starts both cars.**
+2. Trackside randomly assigns **lanes 2 and 3**. The cars find the stripe, complete one full unscored lap and brake at the line. Trackside coordinates lane changes and checks each car’s optical position and stop. Stay clear even if one car has stopped.
+3. The countdown starts automatically. One red light comes on each second. Keep both triggers released until all three turn green. Press **R2** to race. Both scores start at zero and either driver can change lanes.
+
+![Simulated two-player race with three red lights and both cars on the grid](docs/countdown.png)
+
+If Trackside cannot verify the grid, it requests a stop for both cars. Check the message, make sure both are stationary and ready up again for a new attempt. There is no manual grid confirmation or override. **Options** or **Space** stops the attempt. See the [two-driver test](docs/FIRST-DRIVE.md#two-driver-race) for a first hardware trial.
+
+#### One, three or four drivers
+
 Choose a start method in the Race menu or in the lobby before anyone is ready. Use the on-screen buttons, **L1** or **L** to switch in the lobby.
+
+![Race lobby with one shared map and the two start methods](docs/lineup-settings.png)
 
 | Method | Placement and movement |
 | --- | --- |
@@ -151,7 +165,9 @@ Choose a start method in the Race menu or in the lobby before anyone is ready. U
 1. Connect one vehicle per player. Leave enough room for truck trailers. Check that all lanes are clear. Release both triggers. Each driver presses **Cross** to mark ready. Press again to withdraw while waiting. **The last ready press starts automatic lineup**, including for a single player. Use **Return** in keyboard practice.
 2. Watch the player cards. Repeated track codes can delay a precise location. If Quick Lineup cannot verify the route, Trackside requests a stop, clears readiness and selects Formation Lap. Check the layout, restage at the stripe and ready up again. Changing modes never restarts the motors by itself.
 3. Verify that every vehicle has physically stopped before touching the track. Align each front bumper at the near edge of the stripe in its indicated lane by hand if needed. Each driver presses **Cross** to confirm. Conflicting position or lane readings block the countdown. If needed, press **Space**, check placement and retry. The simulator confirms the grid automatically.
-4. Keep both triggers released for **3 – 2 – 1**. Accelerate with **R2** or **Up** at **GO**. The initial departure scores zero. The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Press **Cross** after a win to return to the lobby with the same map.
+4. Keep both triggers released for **3 – 2 – 1**. Accelerate with **R2** or **Up** when all three lamps turn green. The initial departure scores zero.
+
+**Finishing a race** — The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Press **✕** after a win to return to the lobby with the same map. Two drivers get a fresh lane draw when both are ready again.
 
 **Passing after GO** — Tap D-pad left or right while moving to change lanes. You can use the same lane as another driver with room between you, switch back after passing, or finish in a different lane. A pass or drift across the stripe still counts when the car completes the mapped course and confirms the crossing. The lane number helps you steer. A change in lane alone earns no progress.
 
@@ -159,9 +175,9 @@ Choose a start method in the Race menu or in the lobby before anyone is ready. U
 
 ### Fine-tune bumper alignment
 
-Both lineup methods use the first optical mark on the final approach to estimate when to brake. The initial **45 mm** setting targets the reader that far before the 34/33 boundary, allowing for the front of the vehicle. The camera cannot measure the bumper directly. The map shows the intended grid. Always check the physical position.
+Trackside uses the first optical mark on the final approach to estimate when to brake. The initial **45 mm** setting targets the reader that far before the 34/33 boundary, allowing for the front of the vehicle. The camera cannot measure the bumper directly. The map shows the intended grid. Always check the physical position.
 
-Select a connected player's card in the race lobby before anyone is ready, or wait for all vehicles to stop in Lineup and adjust before confirming. Each press changes that vehicle's **next** lineup by 5 mm. The setting stays with the vehicle across restarts on this Mac.
+Select a connected player's card in the race lobby before anyone is ready. For races with a manual confirmation step, you can also adjust in Lineup after all cars stop. Each press changes that vehicle's **next** lineup by 5 mm. The setting stays with the vehicle across restarts on this Mac.
 
 | Front bumper position | Control |
 | --- | --- |
@@ -171,8 +187,6 @@ Select a connected player's card in the race lobby before anyone is ready, or wa
 For example, if the bumper sits about 10 mm over the stripe, try **Earlier** twice. The adjustment range is 10–90 mm. It changes the braking estimate without moving the parked car.
 
 Trackside never backs up to correct a stop. If the first code arrives late, the car may already be over the stripe. A scan also needs to cross the boundary to verify the layout. Once stationary, reposition the scout before a Quick Lineup if needed. At GO the first departure remains unscored.
-
-![Four simulated drivers on the starting grid](docs/countdown.png)
 
 ![Simulated five-lap race on a measured six-piece oval](docs/race-map.png)
 
@@ -209,7 +223,7 @@ Trackside shows the four face buttons as colored symbols in circles. Look for a 
 | Action | DualShock 4 | Keyboard |
 | --- | --- | --- |
 | Find nearby vehicles | Triangle | S |
-| Switch lineup method before anyone is ready | L1 | L |
+| Switch lineup method before anyone is ready (one, three or four drivers) | L1 | L |
 | Accept the displayed track | Cross | Return |
 | Review a track scan, then start movement | Square, then Cross | T, then Return in keyboard practice or Calibration |
 | Select an available vehicle | D-pad up / down | Up / Down in demo |

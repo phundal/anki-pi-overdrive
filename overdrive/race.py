@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import json
 import math
+import random
 from dataclasses import dataclass
 from time import monotonic
 
 from . import protocol as wire
 from .drive import CRAWL_SPEED, DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT, RECOVERY_AFTER
 from .performance import Profiles
-from .track import (APPROACH_REMAINING_MM, BUMPER_SETTINGS, DEFAULT_BUMPER_MM,
-                    Navigator, QuickLineup, fraction, wheel_kind)
+from .track import (APPROACH_REMAINING_MM, BUMPER_SETTINGS, DEFAULT_BUMPER_MM, LAST_MARK_REMAINING_MM,
+                    Navigator, QuickLineup, RollingFormation, fraction, wheel_kind)
 
 
 def brake_delay(measured, setback, *, simulated=False):
@@ -35,6 +36,9 @@ class Entry:
     last_fix: float = 0.0
     recovered: int = 0
     brake_at: float | None = None
+    assigned: int | None = None
+    aligned: bool = False
+    parked_exit: int | None = None
 
 
 class Race:
@@ -52,6 +56,7 @@ class Race:
         self.bumpers = {}
         self.profiles = Profiles(console.store)
         self.practice = {}
+        self.merging = None
 
     def curve_samples(self, drive):
         samples = self.profiles.curve_samples(drive, self.track)
@@ -95,7 +100,7 @@ class Race:
         if self.phase == "Lobby":
             return not self.entries and not any(q.drive and (q.drive.armed or q.drive.need_stop)
                                                for q in self.drivers)
-        return (self.phase == "Lineup" and p.number in self.entries
+        return (self.phase == "Lineup" and not self.pair and p.number in self.entries
                 and not self.entries[p.number].confirmed and self.settled())
 
     def adjust_bumper(self, p, *, earlier):
@@ -124,16 +129,26 @@ class Race:
 
     def reset(self):
         self.scout = None
+        self.merging = None
         self.entries.clear()
         self.practice.clear()
         self.phase = "Lobby"
         self.winner = None
 
     @property
+    def pair(self):
+        return not self.c.calibrate and len(self.drivers) == 2
+
+    @property
     def method(self):
+        if self.pair:
+            return "Two-player formation"
         return "Quick Lineup" if self.quick else "Formation Lap"
 
     def toggle_lineup(self):
+        if self.pair:
+            self.c.tell("Two drivers always use one formation lap and lanes 2 and 3.")
+            return
         if self.phase != "Lobby" or self.entries:
             self.c.tell("Cancel readiness or stop before switching the lineup method.", True)
             return
@@ -194,6 +209,8 @@ class Race:
             self.c.tell(error, True)
             return
         if self.phase == "Lineup":
+            if self.pair:
+                return  # The grid is verified from the cars, never by a button.
             if not all(q.drive and q.number in self.entries for q in self.drivers):
                 self.c.stop_all("Players changed. Ready up again.")
                 return
@@ -216,14 +233,22 @@ class Race:
         if any(not q.drive or q.drive.arm_error() for q in roster):
             self.c.stop_all("Check the controllers and release all triggers. Ready up again.")
             return
-        self.change("Quick lineup" if self.quick else "Formation",
+        if self.pair:
+            # Draw once per ready roster. Lobby join order never fixes a player's lane.
+            for q, lane in zip(roster, random.sample((1, 2), 2)):
+                self.entries[q.number] = Entry(RollingFormation(self.track), assigned=lane)
+        quick = self.quick and not self.pair
+        self.change("Quick lineup" if quick else "Formation",
                     f"{self.method} started. Brake or Options stops everyone.")
         for q in roster:
             if q.drive.arm():
                 self.c.stop_all("Could not line up. Check all vehicles.")
                 return
+            assigned = self.entries[q.number].assigned
+            if assigned is not None and self.c.trace:
+                self.c.trace(q.drive.vehicle.tag, "grid_lane", str(assigned+1))
             # Give stationary cars a chance to report the stripe before rolling.
-            q.drive.formation_speed(0 if self.quick else 300)
+            q.drive.formation_speed(0 if quick else 300)
 
     def position(self, p, t):
         self._update(p, t, False)
@@ -243,6 +268,11 @@ class Race:
         return False
 
     def _park(self, p, entry, reason):
+        if entry.assigned is not None:
+            if reason != "early brake" or not entry.aligned or not self._centered(p, entry):
+                self.navigation_error(f"P{p.number} could not verify the grid. Ready up for a new lap.")
+                return
+            entry.parked_exit = p.drive.telemetry.transitions
         if self.c.trace:
             self.c.trace(p.drive.vehicle.tag, "grid_brake", f"{reason}, setback {self.bumper(p)} mm")
         p.drive.stop()
@@ -250,12 +280,16 @@ class Race:
         entry.arrived = True
         self.c.tell(f"P{p.number} stopping. Wait for the other vehicles.")
         if all(e.arrived for e in self.entries.values()):
-            self.change("Lineup", "Check the front bumpers once all vehicles stop.")
+            self.change("Lineup", "Checking both cars at the stripe." if self.pair else
+                        "Check the front bumpers once all vehicles stop.")
 
     def _approach(self, p, entry, t):
         # Never schedule from the starting partial lap, a wheel estimate,
         # or a scan. A scan must cross 34 to verify the complete map.
         if not entry.course.grid_approach():
+            return
+        if entry.assigned is not None and not entry.aligned:
+            self.navigation_error(f"P{p.number} missed lane {entry.assigned+1}. Ready up for another lap.")
             return
         if self.phase == "Formation":
             try:
@@ -320,7 +354,14 @@ class Race:
                              f"first track code {t.piece} after {t.last_position-p.drive.started:.3f}s")
             entry.last_fix = t.last_position
         if automatic:
-            if not boundary:
+            if entry.assigned is not None and not boundary:
+                entry.lane = t.lane
+                if not self._centered(p, entry):
+                    entry.aligned = False
+                elif t.piece not in (wire.LINE, wire.APPROACH) and t.measured:
+                    # Require evidence before the final approach as well as on 34.
+                    entry.aligned = True
+            elif not boundary:
                 if entry.lane is None:
                     entry.lane = t.lane
                 elif entry.lane != t.lane and self.phase in ("Quick lineup", "Formation"):
@@ -370,8 +411,70 @@ class Race:
                    now - max(self.since, p.drive.telemetry.last_motion) >= 0.8
                    for p in self.drivers)
 
+    @staticmethod
+    def _centered(p, entry):
+        t = p.drive.telemetry
+        return (t.on_track and t.lane == entry.assigned and t.lateral.pending is None
+                and abs(t.optical-wire.LANES[entry.assigned]) <= 9)
+
+    def _distance(self, entry):
+        """Approximate along-track separation for spacing only, never lap evidence."""
+        if entry.arrived:
+            return 0.
+        nav = entry.course.locator or entry.course
+        if nav.index is None:
+            return None
+        sections = self.track.sections
+        return sum(s.mm for s in sections[:nav.index]) + sections[nav.index].mm*nav.progress
+
+    def _form_pair(self, roster, now):
+        # A lane swap at the same longitudinal position would steer the cars
+        # into each other. Build a gap first, then move one car at a time.
+        entries = [self.entries[p.number] for p in roster]
+        moving = [i for i, e in enumerate(entries) if not e.arrived]
+        needs = [i for i in moving if not self._centered(roster[i], entries[i])]
+        if self.merging not in needs:
+            self.merging = None
+        slow = None
+        if needs and all(e.lane is not None for e in entries):
+            a, b = (self._distance(e) for e in entries)
+            paths = [sorted((e.lane, e.assigned)) for e in entries]
+            overlap = max(path[0] for path in paths) <= min(path[1] for path in paths)
+            clear = not overlap
+            if overlap and a is not None and b is not None:
+                length = sum(s.mm for s in self.track.sections)
+                gap = (a-b) % length
+                clear = min(gap, length-gap) >= 500
+                if not clear and len(moving) == 2:
+                    slow = 1 if gap <= length/2 else 0
+            if clear and all(e.arrived or now-e.last_fix <= 1.2 for e in entries):
+                for i in needs:
+                    if self.merging in (None, i) and roster[i].drive.formation_lane(entries[i].assigned, now):
+                        self.merging = i
+                        break
+        for i in moving:
+            e = entries[i]
+            approach = e.course.expected and e.course.expected.kind == "A"
+            speed = CRAWL_SPEED if i == slow or approach else 300
+            if roster[i].drive.target != speed:
+                roster[i].drive.formation_speed(speed)
+
+    def _grid_intact(self, p, entry):
+        t = p.drive.telemetry
+        return (entry.aligned and t.piece == wire.APPROACH and t.transitions == entry.parked_exit
+                and self._centered(p, entry) and t.flags is not None
+                and bool(t.flags & 0x40) == self.track.sections[-1].reverse
+                and (fraction(t) < .5 or self.bumper(p) <= LAST_MARK_REMAINING_MM))
+
     def line_clear(self, p):
         t = p.drive.telemetry
+        entry = self.entries[p.number]
+        if entry.assigned is not None:
+            # Hardware can acknowledge target zero while still slowing and
+            # then stop sending position reports. Never trust silence alone.
+            return (entry.arrived and self._grid_intact(p, entry)
+                    and (t.measured == 0 or (p.drive.stop_ack and t.last_motion <= p.drive.stop_ack
+                                            and monotonic()-p.drive.stop_ack >= 1.2)))
         if (t.charging or t.on_track is not True or t.piece not in (wire.LINE, wire.APPROACH)
                 or t.lane != self.entries[p.number].lane):
             return False
@@ -407,6 +510,11 @@ class Race:
             if d.last_input and now - d.last_input > INPUT_TIMEOUT:
                 self.c.stop_all("Controller input stalled. Ready up again.")
                 return
+            e = self.entries[p.number]
+            if (e.assigned is not None and e.arrived and self.phase != "Racing"
+                    and not self._grid_intact(p, e)):
+                self.c.stop_all(f"P{p.number} left the grid. Ready up for another formation lap.")
+                return
             if self.phase == "Racing" and self.entries[p.number].course.confirmation_expired(now):
                 self.navigation_error(f"P{p.number} missed the deadline for optical 33 after the approach.")
                 return
@@ -423,10 +531,10 @@ class Race:
                     if not d.armed or not d.automatic:
                         self.c.stop_all("Lineup control interrupted. Check all vehicles.")
                         return
-                    if self.phase == "Quick lineup":
+                    if self.phase == "Quick lineup" or e.assigned is not None:
                         if not self.check_quick_position(p, e, now):
                             return
-                        if not d.target and now - self.since >= .25:
+                        if self.phase == "Quick lineup" and not d.target and now - self.since >= .25:
                             d.formation_speed(e.course.speed)
                     if e.brake_at is not None and now >= e.brake_at:
                         if (not e.course.grid_approach() or not d.telemetry.on_track
@@ -434,18 +542,26 @@ class Race:
                             self.navigation_error(f"P{p.number} lost the start approach.")
                             return
                         self._park(p, e, "early brake")
+                        if self.phase not in ("Formation", "Quick lineup"):
+                            return
+                if self.pair:
+                    self._form_pair(roster, now)
             return
         if self.phase not in ("Lineup", "Countdown"):
             return
 
         settled = self.settled() if self.phase == "Lineup" else True
+        if self.pair and self.phase == "Lineup" and now-self.since > 5 and (
+                not settled or not all(self.line_clear(p) for p in roster)):
+            self.c.stop_all("Could not verify both stops at the stripe. Ready up again.")
+            return
         for p in roster:
             e = self.entries[p.number]
             d = p.drive
             if (not settled or not self.line_clear(p) or d.arm_error()
                     or (self.phase == "Countdown" and d.telemetry.last_motion > self.since)):
                 e.confirmed = False
-            elif self.c.demo:
+            elif self.pair or self.c.demo:
                 e.confirmed = True
         if not all(e.confirmed for e in self.entries.values()):
             if self.phase == "Countdown":
@@ -463,6 +579,9 @@ class Race:
                 entry = self.entries[p.number]
                 entry.course = course
                 entry.laps = 0
+                entry.arrived = False
+                entry.assigned = None
+                entry.last_fix = 0.
             self.change("Racing", "GO! Use R2 to accelerate.")
 
     def status(self, p):
@@ -483,7 +602,14 @@ class Race:
             return "Waiting"
         if self.phase in ("Formation", "Quick lineup"):
             if entry.arrived:
-                return "At line · holding"
+                return f"Lane {entry.assigned+1} · parked" if entry.assigned is not None else "At line · holding"
+            if entry.assigned is not None:
+                lane = entry.assigned+1
+                if not entry.aligned:
+                    return f"Moving to lane {lane}"
+                if entry.course.locator:
+                    return f"Lane {lane} · find stripe"
+                return f"Lane {lane} · {entry.course.index+1}/{len(self.track.sections)}"
             if self.phase == "Quick lineup":
                 if not entry.last_fix:
                     return "Seeking first code"
@@ -497,6 +623,8 @@ class Race:
             return f"Formation · {entry.course.index+1}/{len(self.track.sections)}"
         if self.phase in ("Lineup", "Countdown"):
             lane = entry.lane + 1
+            if entry.assigned is not None:
+                return f"Lane {lane} · " + ("Ready" if entry.confirmed else "Settling")
             return f"Lane {lane} · " + ("Confirmed" if entry.confirmed else "Check line")
         if p.number == self.winner:
             return "Winner"
@@ -517,14 +645,22 @@ class Race:
             if not self.track:
                 return "Select one connected car to map the track. Press T in keyboard demo or Square on its pad."
             n = len(self.entries)
+            if self.pair:
+                return (f"{n}/2 ready. Clear the track. {key} to {'cancel' if p.number in self.entries else 'ready up'}. "
+                        "The formation lap starts when both drivers are ready.")
             stage = "Use separate lanes." if self.quick else "Stage at stripe in separate lanes."
             return (f"{n}/{len(self.drivers)} ready. {stage} "
                     f"{key} to {'cancel' if p.number in self.entries else 'ready up'}. Last ready starts movement.")
         if self.phase == "Quick lineup":
             return "Moving to the next start line. Keep clear. Brake or Options to stop all."
         if self.phase == "Formation":
+            if self.pair:
+                lanes = "    ".join(f"P{q.number} → Lane {self.entries[q.number].assigned+1}" for q in self.drivers)
+                return f"{lanes}     Unscored lap and automatic lineup. Keep clear."
             return "Automatic lap · Stay clear. Cars will stop at the start line. Brake or Options to stop all."
         if self.phase == "Lineup":
+            if self.pair:
+                return "Checking both stops. Release the triggers. Countdown starts automatically."
             if not self.settled():
                 return "Wait until all vehicles have stopped before touching the track."
             misplaced = [f"P{q.number}" for q in self.drivers if not self.line_clear(q)]
@@ -532,7 +668,7 @@ class Race:
                 return f"Once stopped, align {', '.join(misplaced)} by hand with front bumpers at the near edge of the stripe."
             return f"Check front bumpers at the near edge of the stripe. Adjust by hand if needed. {key} confirms."
         if self.phase == "Countdown":
-            return f"{self.count()}   ·   Hold the line. Keep both triggers released."
+            return f"{self.count()}   ·   Keep both triggers released until the lights turn green."
         if self.phase == "Finished":
             return f"Player {self.winner} wins! Press {key} for a rematch."
         return "GO! Accelerate now." if monotonic() - self.since < 2 else "Race in progress. Options or Space stops everyone."

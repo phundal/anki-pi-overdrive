@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import pygame as pg
 
-from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS
+from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, RED, COLORS
 from .display import box, text, tag, font, emblem, lane_label, SIZE
 from .protocol import TURBO_SPEED
 from .track import BUMPER_SETTINGS, Circuit
@@ -14,6 +14,17 @@ from .track import BUMPER_SETTINGS, Circuit
 def centered(s, value, xy, size, color, style="bold"):
     glyph = font(size, style).render(str(value), True, color)
     s.blit(glyph, glyph.get_rect(center=xy))
+
+
+def start_lights(s, remaining):
+    """Light one red lamp per second. All three turn green together at GO."""
+    box(s, 590, 282, 260, 78, BG, 23)
+    box(s, 590, 282, 260, 78, BORDER, 23, 2)
+    for i in range(3):
+        center = (642 + i*78, 321)
+        color = MINT if remaining == 0 else RED if i < 4-remaining else SUB
+        pg.draw.circle(s, BORDER, center, 31)
+        pg.draw.circle(s, color, center, 26)
 
 
 @lru_cache(maxsize=12)
@@ -114,7 +125,9 @@ def race_panel(view, c, now):
         tiles = course.tiles
     box(s, 413, 98, 835, 419, CARD)
     lobby = not c.calibrate and r.phase == "Lobby"
-    label = "SHARED TRACK   /   " + r.method.upper() if lobby else "TRACK MAP"
+    label = "TRACK MAP"
+    if lobby:
+        label = "SHARED TRACK   /   " + ("TWO DRIVERS" if r.pair else r.method.upper())
     tag(s, "LIVE SCAN" if scanning else label, 440, 121, MINT)
     detail = f"{len(tiles)} PIECES"
     if not scanning and not c.calibrate:
@@ -133,7 +146,9 @@ def race_panel(view, c, now):
                 continue
             t = q.drive.telemetry
             loc = entry.course.marker(t, now)
-            if r.phase in ("Lineup","Countdown") or entry.arrived and r.phase in ("Formation", "Quick lineup"):
+            on_grid = (r.phase in ("Lineup","Countdown") or entry.arrived and r.phase in ("Formation", "Quick lineup")
+                       or r.phase == "Racing" and not loc and not q.drive.started and now-r.since < 1.5)
+            if on_grid:
                 if entry.lane is None:
                     continue
                 # Draw the parked marker behind the near edge of the stripe.
@@ -145,7 +160,10 @@ def race_panel(view, c, now):
             else:
                 continue
             markers.append((q.number, xy, stale))
-    draw_map(s, pg.Rect(433,144,575,354), tiles, markers, r.phase in ("Lineup","Countdown"))
+    green = r.phase == "Racing" and now-r.since < 1.5
+    draw_map(s, pg.Rect(433,144,575,354), tiles, markers, green or r.phase in ("Lineup","Countdown"))
+    if r.phase == "Countdown" or green:
+        start_lights(s, r.count() if r.phase == "Countdown" else 0)
     box(s, 1017, 161, 1, 319, BORDER, 0)
     p = c.players[r.scout-1] if scanning else c.focus
     if r.phase in ("Sampling", "Complete") and p.number not in r.entries:
@@ -156,10 +174,16 @@ def race_panel(view, c, now):
     if lobby:
         from .calibration_view import control
         tag(s, "RACE START", 1040, 170, MINT)
-        for i, name in enumerate(("Quick Lineup", "Formation Lap")):
-            chosen = name == r.method
-            control(view, name, 1038, 205+54*i, 188, None if chosen else "lineup",
-                    MINT if chosen else SUB, BG if chosen else TEXT, enabled=chosen or not r.entries)
+        if r.pair:
+            text(s, "Formation lap", 1040, 201, 21, TEXT, "bold")
+            text(s, "Lanes 2 and 3", 1040, 235, 18, MINT)
+            text(s, "Random draw", 1040, 259, 17, MUTED)
+            text(s, "Automatic lineup", 1040, 282, 17, MUTED)
+        else:
+            for i, name in enumerate(("Quick Lineup", "Formation Lap")):
+                chosen = name == r.method
+                control(view, name, 1038, 205+54*i, 188, None if chosen else "lineup",
+                        MINT if chosen else SUB, BG if chosen else TEXT, enabled=chosen or not r.entries)
         if d:
             bumper_controls(view, r, p, 323)
         else:
@@ -197,14 +221,15 @@ def race_panel(view, c, now):
         elif r.phase == "Racing":
             title, detail = f"{e.laps}/{r.laps}", "Laps complete"
         elif r.phase in ("Formation","Quick lineup","Lineup"):
-            title, detail = e.lane+1 if e.lane is not None else "–", "Grid lane"
+            lane = e.assigned if e.assigned is not None else e.lane
+            title, detail = lane+1 if lane is not None else "–", "Grid lane"
         else:
             title, detail = len(tiles), "Tiles scanned"
     else:
         title, detail = len(tiles), "Verified tiles"
     text(s, title, 1038, 239, 77, hue, "big", limit=182)
     text(s, detail, 1040, 321, 18, MUTED)
-    if r.phase == "Lineup" and d and r.settled():
+    if r.phase == "Lineup" and not r.pair and d and r.settled():
         bumper_controls(view, r, p, 370)
         return
     if t:

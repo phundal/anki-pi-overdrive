@@ -12,7 +12,7 @@ from .collection import Collection
 from .drive import POSITION_TIMEOUT, RECOVERY_GRACE
 from .session import summarize
 from .saved_track import decode
-from .track import Circuit, Navigator, Pass, QuickLineup
+from .track import Circuit, Navigator, Pass, QuickLineup, RollingFormation
 
 
 @dataclass
@@ -48,6 +48,9 @@ class Replay:
         self.recovery_fix = None
 
     def receive(self, now, event, value):
+        if event == "grid_lane" and self.phase == "Formation" and self.run and self.track:
+            self.run = RollingFormation(self.track)
+            return
         if (event == "grid_brake" and self.run and self.run.grid_approach()
                 and self.phase in ("Formation", "Quick lineup")):
             # A pre-stripe stop never generates a 34 exit. A boundary or

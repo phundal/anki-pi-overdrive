@@ -14,7 +14,7 @@ import pygame as pg
 
 from overdrive.__main__ import window
 from overdrive.console import Console
-from overdrive.display import Display, SIZE, TEXT, face_button, font, prompt
+from overdrive.display import Display, MINT, RED, SIZE, SUB, TEXT, face_button, font, prompt
 from overdrive.drive import Drive
 from overdrive.inputs import Inputs
 from overdrive.menu import Menu
@@ -36,6 +36,23 @@ class MenuTests(unittest.TestCase):
     def tearDown(self):
         font.cache_clear()
         pg.quit()
+
+    def test_two_driver_lobby_and_start_lights(self):
+        c = Console(race=True, quick=True)
+        confirm_map(c)
+        for _ in range(2):
+            c.attach("DualShock 4")
+        self.view.draw(c)
+        self.assertNotIn("lineup", [a for _, a in self.view.buttons])
+        c.command(c.focus, "lineup")
+        self.assertEqual(c.race.method, "Two-player formation")
+        for count, colors in ((3, (RED, SUB, SUB)), (2, (RED, RED, SUB)),
+                              (1, (RED, RED, RED)), (0, (MINT, MINT, MINT))):
+            c.race.change("Countdown" if count else "Racing", "")
+            with patch.object(c.race, "count", return_value=count):
+                self.view.draw(c)
+            actual = [self.view.canvas.get_at((x, 321)) for x in (642, 720, 798)]
+            self.assertEqual(actual, [pg.Color(color) for color in colors])
 
     def test_controller_symbols_in_home_garage_race_and_reports(self):
         with patch("overdrive.display.face_button", wraps=face_button) as draw:

@@ -93,10 +93,19 @@ class RaceTests(unittest.TestCase):
             d = p.drive
             d.need_stop = False
             d.telemetry.last_motion -= 1
-            d._notification(None, code(33, self.r.entries[p.number].lane, 0))
+            entry = self.r.entries[p.number]
+            d._notification(None, code(34 if entry.assigned is not None else 33, entry.lane, 0))
             p.sample(0, 0, monotonic())
         self.r.since -= 1
         self.c.poll()
+
+    def park_pair_car(self, player):
+        entry = self.r.entries[player.number]
+        self.send(player, LOOP[:-1], entry.assigned)
+        self.assertIsNotNone(entry.brake_at)
+        entry.brake_at = monotonic()
+        self.c.poll()
+        self.assertTrue(entry.arrived)
 
     def form(self):
         self.press(self.p1)
@@ -171,26 +180,19 @@ class RaceTests(unittest.TestCase):
             self.assertFalse(p.drive.turbo_until)
             self.c.command(p, "right")
             self.assertEqual(p.drive.request, 0)
-        self.send(self.p1, LOOP[:-1])
-        self.assertEqual(self.p1.drive.target, 180)
-        self.r.entries[1].course.last_exit -= .6
-        self.p1.drive._notification(None, boundary(34))
+        self.assertEqual({e.assigned for e in self.r.entries.values()}, {1, 2})
+        self.park_pair_car(self.p1)
         self.assertEqual(self.p1.drive.target, 0)
         self.assertEqual(self.r.phase, "Formation")
         self.assertTrue(p2.drive.automatic)
         self.press(self.p1)
         self.assertFalse(self.p1.drive.armed)
-        self.send(p2, LOOP, 2)
+        self.park_pair_car(p2)
         self.assertEqual(self.r.phase, "Lineup")
         self.assertFalse(any(e.laps for e in self.r.entries.values()))
         self.press(self.p1)
         self.assertFalse(self.r.entries[1].confirmed)
         self.settle()
-        self.press(self.p1)
-        self.c.poll()
-        self.assertEqual(self.r.phase, "Lineup")
-        self.press(p2)
-        self.c.poll()
         self.assertEqual(self.r.phase, "Countdown")
         self.assertFalse(any(p.drive.armed for p in (self.p1, p2)))
         self.c.command(p2, "square")
@@ -294,12 +296,9 @@ class RaceTests(unittest.TestCase):
         p2 = self.player(16)
         for p in (self.p1, p2):
             self.press(p)
-        self.send(self.p1, LOOP)
-        self.send(p2, LOOP, 2)
+        self.park_pair_car(self.p1)
+        self.park_pair_car(p2)
         self.settle()
-        self.press(self.p1)
-        self.press(p2)
-        self.c.poll()
         self.r.since -= 3.1
         for p in (self.p1, p2):
             p.drive.telemetry.last_motion -= 3.1
@@ -328,12 +327,9 @@ class RaceTests(unittest.TestCase):
         p2 = self.player(15)
         for p in (self.p1, p2):
             self.press(p)
-        self.send(self.p1, LOOP, 1)
-        self.send(p2, LOOP, 2)
+        self.park_pair_car(self.p1)
+        self.park_pair_car(p2)
         self.settle()
-        for p in (self.p1, p2):
-            self.press(p)
-        self.c.poll()
         self.r.since -= 3.1
         for p in (self.p1, p2):
             p.drive.telemetry.last_motion -= 3.1
@@ -349,8 +345,10 @@ class RaceTests(unittest.TestCase):
 
     def test_shared_lane_stops_all_during_formation(self):
         p2 = self.player(15)
+        p3 = self.player(14)
         self.press(self.p1)
         self.press(p2)
+        self.press(p3)
         self.send(self.p1, [33])
         self.send(p2, [33])
         self.assertEqual(self.r.phase, "Lobby")

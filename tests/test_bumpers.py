@@ -129,6 +129,7 @@ class BumperTests(unittest.TestCase):
 
     def test_independent_offsets_saved_by_vehicle_and_locked_while_driving(self):
         truck = self.add("truck", 16)
+        other = self.add("other", 14)  # Exercise Quick Lineup, not two-player formation.
         with TemporaryDirectory() as root:
             self.c.store = TrackStore(root, False)
             self.c.store.save(self.r.track)
@@ -140,17 +141,18 @@ class BumperTests(unittest.TestCase):
             self.assertEqual(restored.race.track, self.r.track)
             self.assertEqual(Console(True, race=True, storage=root).race.bumpers, {})
             self.c.command(truck, "confirm")
+            self.c.command(other, "confirm")
             self.start()
             self.c.command(truck, "right")
             self.assertEqual(self.r.bumper(truck), 50)
-            for i, p in enumerate((self.p, truck)):
+            for i, p in enumerate((self.p, truck, other)):
                 p.drive._notification(None, code(34, i, 180))
             self.tick(brake_delay(180, 45))
             self.assertTrue(self.d.armed)
             self.assertFalse(truck.drive.armed)
             self.tick(.06)
             self.assertEqual(self.r.phase, "Lineup")
-            for p in (self.p, truck):
+            for p in (self.p, truck, other):
                 p.drive.need_stop = False
             self.tick(1.3)
             self.c.command(truck, "right")

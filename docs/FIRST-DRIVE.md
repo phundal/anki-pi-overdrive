@@ -50,6 +50,16 @@ For a [turbo test](../README.md#turbo-for-overtaking), try the simulator first. 
 5. Return to the lobby and select **Quick Lineup**. Confirm the map is still available. Place the car on the opposite straight, press Cross to ready up and verify it stops at the next stripe without an extra lap. Check the countdown still needs confirmation and the score remains zero at GO. Return Home and reopen Race to check map retention.
 6. Repeat in another lane, then with a truck. Check that a changed layout needs a fresh Square scan. Verify a release, stop or disconnect never starts the next lap automatically.
 
+## Two-driver race
+
+1. Plug in two wired controllers. Choose **Race → Real cars**. For a short test select one scored lap. Confirm the saved map if the track still matches, or scan with one scout first.
+2. Wake both cars and press **△** or **S** once. On each controller use D-pad up/down to select a different car, then press **✕** to connect. Check the two player cards and **Lanes 2 and 3** in the lobby.
+3. Leave the cars on the loop facing the arrows with space to roll and change lanes. For the first run try different stretches. Keep the track clear. Release the triggers, then press **✕** on each controller. **The second press starts automatic movement.** Use **Options** or **Space** to stop both.
+4. Watch the random assignments. Each car should find the stripe, run one full lap and stop with its front bumper at the line. The first car waits for the other. If the lineup looks wrong, stop both and adjust the affected car’s brake offset in the lobby before retrying. The software estimates spacing and bumper position.
+5. Look for one, two and then three red lights. Keep triggers released until all three turn green together. Check that both scores read zero. Accelerate separately with **R2** to verify each controller operates its own car. Check that only a complete racing lap scores.
+
+![Both drivers have manual control when the start lights turn green](two-player-go.png)
+
 ## Four-driver trial after both single-vehicle checks
 
 1. Check the controller count on Home. Connect the wired pads through a powered USB data hub. Choose **Free drive → Real cars**, select **500** and confirm the map. Choose **Driver check** or press **R1**. Wake all test vehicles and scan once with **Triangle** or **S** before connecting the first driver.

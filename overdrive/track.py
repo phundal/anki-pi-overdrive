@@ -10,6 +10,7 @@ from . import protocol as w
 # On the test oval, the first code on 34 arrives about 0.90 s before
 # the boundary at 180 mm/s. The second arrives only about 0.06 s before it.
 APPROACH_REMAINING_MM = 165
+LAST_MARK_REMAINING_MM = 15
 BUMPER_SETTINGS = range(10, 91, 5)
 DEFAULT_BUMPER_MM = 45
 
@@ -923,3 +924,40 @@ class QuickLineup(Navigator):
         self.seeking += 1
         if self.seeking >= len(sections):
             raise ValueError("Could not locate the start in one circuit.")
+
+
+class RollingFormation(Navigator):
+    """Find the stripe anywhere on the saved route, then do one full parking lap."""
+    def __init__(self, circuit):
+        super().__init__(circuit, staged=True, park=True)
+        self.locator = QuickLineup(circuit)
+        self.crossed_approach = False
+
+    def position(self, t):
+        if self.locator:
+            if self.crossed_approach:
+                if t.piece != w.LINE:
+                    raise ValueError("Missing 33 at formation departure.")
+            elif not self.locator.position(t):
+                self.last_fix = t.last_position
+                return
+            # A verified 33 (including a car starting on 33) anchors the
+            # unscored lap. Acquisition never schedules a parking brake.
+            self.locator = None
+        return super().position(t)
+
+    def transition(self, t):
+        if self.locator:
+            if self.crossed_approach:
+                raise ValueError("Missing 33 at formation departure.")
+            self.crossed_approach = bool(self.locator.transition(t))
+            self.last_exit = self.locator.last_exit
+            return
+        if super().transition(t):
+            # Only the timed brake before this boundary can qualify the grid.
+            raise ValueError("Passed the grid before braking. Ready up for another lap.")
+
+    def marker(self, t, now):
+        if self.locator:
+            return self.locator.marker(t, now)
+        return super().marker(t, now)

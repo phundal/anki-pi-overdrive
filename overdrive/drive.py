@@ -46,8 +46,10 @@ class Drive:
         self.throttle = self.brake = 0.0
         self.target = 0
         self.request = 0
+        self.grid_lane = None
         self.last_input = self.started = self.last_lane = 0.0
         self.need_stop = False
+        self.stop_ack = 0.
         self.closing = self.lost = False
         self.changed = asyncio.Event()
         self._version = asyncio.Event()
@@ -81,6 +83,8 @@ class Drive:
             prior_fix = t.last_position
             was_on_track = t.on_track
             t.feed(wire.packet(op, body), now)
+            if op == 0x36 and len(body) >= 6 and body[:2] == bytes(2) and not self.armed:
+                self.stop_ack = now
             if t.firmware is not None:
                 self._version.set()
             if self._acquisition_expired(now):
@@ -358,6 +362,20 @@ class Drive:
         self.label = "Moving to grid" if speed else "Checking position"
         self._target(speed, monotonic())
 
+    def formation_lane(self, lane, now):
+        """Queue an absolute destination for the serialized BLE writer."""
+        t = self.telemetry
+        if (not self.armed or not self.automatic or self.testing or self.closing or self.need_stop
+                or lane not in (1, 2) or not 0 < self.target <= 300 or not t.measured
+                or not t.on_track or t.lane is None or t.piece in (wire.LINE, wire.APPROACH)
+                or t.last_position < self.started or t.last_position <= max(self.last_lane, t.last_transition)
+                or now-t.last_position > LANE_AGE or now-self.last_lane < 1.2
+                or self.grid_lane is not None or t.lateral.pending is not None):
+            return False
+        self.grid_lane = lane
+        self.changed.set()
+        return True
+
     def collect_at(self, target: int):
         """One explicitly reviewed constant target. Retain all speed-test watchdogs."""
         if (not self.armed or self.automatic or self.target or self.arm_error()
@@ -395,6 +413,7 @@ class Drive:
 
     def stop(self):
         self._end_turbo("stopped")
+        self.stop_ack = 0.
         self.curve_limit = self.curve_resume = self.curve_until = 0
         if self.armed:
             self._report("armed", "no")
@@ -409,6 +428,7 @@ class Drive:
         self.recovering = False
         self.last_input = 0.0
         self.target = self.request = 0
+        self.grid_lane = None
         if self.ready:
             self.need_stop = True
             self.label = "Stopped"
@@ -420,24 +440,30 @@ class Drive:
 
     async def _steer(self, now):
         direction, self.request = self.request, 0
+        grid, self.grid_lane = self.grid_lane, None
         pos = self.telemetry
         if (self.recovering or pos.last_position <= self.last_lane or pos.lane is None
                 or pos.lateral.pending is not None
                 or now - pos.last_position > LANE_AGE or not pos.measured):
             self.label = "Need lane reading"
             return
-        lane = pos.tracked_lane + direction
+        if grid is not None and (not self.automatic or self.testing or not pos.on_track
+                                 or pos.last_transition >= pos.last_position
+                                 or pos.piece in (wire.LINE, wire.APPROACH)):
+            return
+        lane = grid if grid is not None else pos.tracked_lane + direction
         if lane not in range(4) or pos.lane + direction not in range(4):
             self.label = "Track edge"
             return
         # The vehicle's internal estimate may still say 'center'. Rebase from
         # the most recent optical code before sending an absolute destination.
         await self._send(wire.offset(pos.optical))
-        if self.armed and self.target and not self.closing and not self.curve_limit:
+        if (self.armed and self.target and not self.closing and not self.curve_limit
+                and not self.need_stop and not self.testing and self.automatic == (grid is not None)):
             await self._send(wire.lane_change(lane))
             pos.lateral.request(lane, monotonic())
             self.last_lane = now
-            self.label = "Driving"
+            self.label = "Moving to grid" if grid is not None else "Driving"
 
     async def _drive(self):
         sent, last_send, last_ping, last_battery = wire.STOP, 0.0, 0.0, monotonic()
@@ -473,7 +499,7 @@ class Drive:
                     sent, last_send, sent_turbo = cmd, now, turbo
                     if step and self.testing:
                         self.test_written = step
-                if self.request and self.armed:
+                if (self.request or self.grid_lane is not None) and self.armed:
                     await self._steer(now)
             if self.need_stop or self.closing:
                 continue

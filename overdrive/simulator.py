@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from . import protocol as wire
 from .discovery import Vehicle
-from .track import APPROACH_REMAINING_MM
+from .track import APPROACH_REMAINING_MM, LAST_MARK_REMAINING_MM
 
 
 def fleet():
@@ -93,7 +93,7 @@ class Simulator:
                     if previous and not self.velocity:
                         self.notify(None, wire.packet(0x36, bytes(6)))
                     continue
-                location = code * 2 + int(self.position >= length - 15)
+                location = code * 2 + int(self.position >= length - LAST_MARK_REMAINING_MM)
             elif piece in (33, 40):
                 width = 1 if piece == 33 else 3
                 location = code * width + int(self.position * width / length)

@@ -157,10 +157,12 @@ class LineupTests(unittest.TestCase):
 
     def test_missing_approach_stops_all_and_requires_new_ready_before_formation(self):
         p2 = self.add(16)
+        p3 = self.add(14)
         self.confirm(self.p)
         self.c.command(self.p, "lineup")
         self.assertTrue(self.r.quick)
         self.confirm(p2)
+        self.confirm(p3)
         self.send(self.p, (20,), 1)
         self.p.drive._notification(None, code(33, 1))
         self.assertFalse(self.r.quick)
@@ -175,6 +177,7 @@ class LineupTests(unittest.TestCase):
         self.assertEqual(self.r.phase, "Formation")
         self.send(self.p, SIX, 1)
         self.send(p2, SIX, 2)
+        self.send(p3, SIX, 3)
         self.assertEqual(self.r.phase, "Lineup")
 
     def test_explicit_rescan_replaces_only_after_valid_route_and_stop(self):
@@ -209,8 +212,10 @@ class LineupTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.setUp()
                 p2 = self.add(16)
+                p3 = self.add(14)
                 self.confirm(self.p)
                 self.confirm(p2)
+                self.confirm(p3)
                 self.p.drive._notification(None, code(40, 1))
                 self.assertEqual(self.p.drive.target, 300)
                 if fault == "shared":
