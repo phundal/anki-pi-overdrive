@@ -1,5 +1,6 @@
 """Progressive speed tests use synthetic track reports and a loopback vehicle only."""
 import csv
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -56,7 +57,7 @@ class SpeedTests(unittest.TestCase):
         self.p.sample(0, 0, self.now)
         self.c.command(self.p, "confirm")
         self.assertTrue(self.d.armed and self.d.automatic and self.d.testing)
-        self.assertEqual(self.d.target, 650)
+        self.assertEqual(self.d.target, 800)
 
     def written(self):
         self.d.test_written = self.d.target
@@ -87,6 +88,34 @@ class SpeedTests(unittest.TestCase):
         self.assertFalse(profiles.error)
         return profiles.on_track(self.d.vehicle, self.track)[-1]
 
+    def test_800_ceiling_verifies_one_lap_and_stops(self):
+        self.start(800)
+        self.assertEqual(self.r.planned_laps, 1)
+        self.lap()
+        self.assertEqual(self.r.phase, "Complete")
+        lap, = self.save()["laps"]
+        self.assertEqual((lap["target_mm_s"], lap["written_mm_s"]), (800, 800))
+        replay, = self.log.replay(self.root/"single.csv").values()
+        trial, = replay.trials
+        self.assertEqual((trial.speed, trial.ceiling, trial.live, len(trial.passes)), (800, 800, 1, 1))
+
+    def test_older_profiles_and_logs_keep_their_original_steps(self):
+        steps = [dict(target_mm_s=v, fixes=5, median_mm_s=v, max_gap_s=.4, evidence="optical")
+                 for v in (650, 700, 750, 800)]
+        self.c.store.save_profiles({"car": [dict(layout=[], result="Speed ceiling reached", laps=steps)]})
+        self.assertEqual(self.c.store.load_profiles()["car"][0]["laps"], steps)
+        tag = self.d.vehicle.tag
+        self.log(tag, "trial", "4 650 800")
+        self.log(tag, "armed", "yes")
+        for step in steps:
+            self.log(tag, "speed_lap", json.dumps(step))
+        self.log(tag, "armed", "no")
+        replay, = self.log.replay(self.root/"older.csv").values()
+        self.assertEqual(replay.trials[0].steps, steps)
+        self.assertEqual(replay.trials[0].speed, 650)
+        with self.assertRaises(ValueError):
+            wire.test_speed(650)
+
     def test_all_steps_verified_and_exported_with_distinct_targets(self):
         self.start(1500)
         for target in wire.TEST_SPEEDS:
@@ -103,38 +132,38 @@ class SpeedTests(unittest.TestCase):
         self.assertIsNone(run["interrupted"])
         self.assertEqual([s["target_mm_s"] for s in run["laps"]], list(wire.TEST_SPEEDS))
         self.assertTrue(near_target(run["laps"][3]))
-        self.assertFalse(near_target(run["laps"][11]))
-        self.assertEqual(run["laps"][11]["median_mm_s"], 760)
-        self.assertEqual(run["laps"][11]["lane"], 2)
+        self.assertFalse(near_target(run["laps"][8]))
+        self.assertEqual(run["laps"][8]["median_mm_s"], 760)
+        self.assertEqual(run["laps"][8]["lane"], 2)
         self.assertEqual((self.r.laps, self.r.speed), (5, 300))
         session = self.log.replay(self.root/"full.csv")
         replay, = session.values()
-        self.assertIn("Live 18 · replay 18", replay.summary())
+        self.assertIn("Live 15 · replay 15", replay.summary())
         self.assertIn("1200 mm/s · median 760", replay.summary())
         out = write_analysis(self.root/"exports", session, replay.summary())
         with (out/"laps.csv").open() as f:
             rows = [row for row in csv.DictReader(f) if row["lap"]]
         self.assertEqual([int(row["target_mm_s"]) for row in rows], list(wire.TEST_SPEEDS))
-        self.assertEqual(float(rows[11]["median_mm_s"]), 760)
-        self.assertEqual((rows[11]["start_lane"], rows[11]["lane"]), ("2", "2"))
-        self.assertEqual((rows[11]["min_offset_mm"], rows[11]["max_offset_mm"]), ("-22.5", "-22.5"))
+        self.assertEqual(float(rows[8]["median_mm_s"]), 760)
+        self.assertEqual((rows[8]["start_lane"], rows[8]["lane"]), ("2", "2"))
+        self.assertEqual((rows[8]["min_offset_mm"], rows[8]["max_offset_mm"]), ("-22.5", "-22.5"))
         self.assertEqual(wire.speed(1500), wire.speed(800))
 
     def test_loss_records_partial_separately_and_preserves_earlier_results(self):
         self.start()
-        self.assertEqual(self.r.planned_laps, 12)
+        self.assertEqual(self.r.planned_laps, 9)
         self.lap()
         self.lap()
         self.written()
-        self.frame(code(33, speed=738))
+        self.frame(code(33, speed=888))
         self.frame(wire.packet(0x2b) + code(33))
         self.assertTrue(self.d.need_stop)
         run = self.save()
         self.assertIn("localization lost", run["result"])
         self.assertEqual(len(run["laps"]), 2)
-        self.assertEqual(run["interrupted"]["target_mm_s"], 750)
-        self.assertEqual(run["interrupted"]["written_mm_s"], 750)
-        self.assertEqual(run["interrupted"]["peak_mm_s"], 738)
+        self.assertEqual(run["interrupted"]["target_mm_s"], 900)
+        self.assertEqual(run["interrupted"]["written_mm_s"], 900)
+        self.assertEqual(run["interrupted"]["peak_mm_s"], 888)
         self.assertFalse(near_target(run["interrupted"]))
         self.c.command(self.p, "confirm")
         self.assertFalse(self.d.armed)
@@ -147,29 +176,29 @@ class SpeedTests(unittest.TestCase):
         self.assertFalse(profiles.on_track(Vehicle("other-000111", 8, None), self.track))
         self.assertFalse(Profiles(TrackStore(self.root, True)).runs)
         replay, = self.log.replay(self.root/"loss.csv").values()
-        self.assertIn("Stopped at 750 mm/s target · incomplete lap", replay.summary())
-        self.assertEqual(replay.trials[0].attempt()["last_verified_target_mm_s"], 700)
-        self.assertEqual(replay.trials[0].attempt()["interrupted_target_mm_s"], 750)
+        self.assertIn("Stopped at 900 mm/s target · incomplete lap", replay.summary())
+        self.assertEqual(replay.trials[0].attempt()["last_verified_target_mm_s"], 850)
+        self.assertEqual(replay.trials[0].attempt()["interrupted_target_mm_s"], 900)
 
     def marginal_lap(self):
-        self.start(800)
+        self.start(1000)
         self.lap()
         self.written()
         for piece in SIX:
             if piece == 40:
-                first = code(40, speed=700)
+                first = code(40, speed=850)
                 second = bytearray(first)
                 second[2] += 1
                 self.frame(first + second)
             elif piece == 34:
-                self.frame(code(34, speed=710))
+                self.frame(code(34, speed=860))
             self.frame(boundary(piece))
-        self.assertEqual((self.d.target, self.r.entries[1].laps), (700, 1))
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (850, 1))
 
     def test_marginal_lap_requires_confirmation_before_speed_change(self):
         self.marginal_lap()
-        self.frame(code(33, speed=705))
-        self.assertEqual(self.d.target, 750)
+        self.frame(code(33, speed=855))
+        self.assertEqual(self.d.target, 900)
         self.c.stop_all()
         lap = self.save()["laps"][-1]
         self.assertEqual((lap["missed"], lap["evidence"]), (4, "mapped wheels + stripe"))
@@ -181,11 +210,11 @@ class SpeedTests(unittest.TestCase):
         self.marginal_lap()
         for _ in range(3):
             self.frame(wire.packet(0x17))
-        self.frame(code(33, speed=705))
+        self.frame(code(33, speed=855))
         run = self.save()
         self.assertIn("optical 33", run["result"])
         self.assertEqual(len(run["laps"]), 1)
-        self.assertEqual(run["interrupted"]["target_mm_s"], 700)
+        self.assertEqual(run["interrupted"]["target_mm_s"], 850)
         replay, = self.log.replay(self.root/"stopped.csv").values()
         self.assertEqual(len(replay.passes), 1)
         self.assertIn("stopped before optical 33 confirmation", replay.summary())
@@ -197,7 +226,7 @@ class SpeedTests(unittest.TestCase):
         run = self.save()
         self.assertIn("off-track status", run["result"])
         self.assertEqual(run["laps"], [])
-        self.assertEqual(run["interrupted"]["target_mm_s"], 650)
+        self.assertEqual(run["interrupted"]["target_mm_s"], 800)
         self.assertIsNone(run["interrupted"]["median_mm_s"])
 
     def test_curve_samples_survive_restart_and_never_cross_vehicle_or_firmware(self):
@@ -244,9 +273,9 @@ class SpeedTests(unittest.TestCase):
                 second[2] += 1
                 first += second
             self.frame(first + boundary(piece))
-        self.assertEqual(self.d.target, 700)
+        self.assertEqual(self.d.target, 850)
         self.frame(code(33, speed=850))
-        self.assertEqual(self.d.target, 750)
+        self.assertEqual(self.d.target, 900)
         self.c.stop_all()
         recovered = self.save()["laps"][-1]
         self.assertNotIn("curves_cm", recovered)
@@ -259,7 +288,7 @@ class SpeedTests(unittest.TestCase):
 
     def test_1200_speed_curve_is_replayed_and_exported_without_training(self):
         self.start(1200)
-        for _ in range(11):
+        for _ in range(8):
             self.lap()
         self.assertEqual(self.d.target, 1200)
         self.written()
@@ -274,14 +303,14 @@ class SpeedTests(unittest.TestCase):
                 fix += second
             self.frame(fix + boundary(piece))
         self.assertTrue(self.d.armed)
-        self.assertEqual(len(self.r.test.rows), 11)
+        self.assertEqual(len(self.r.test.rows), 8)
         self.frame(code(33, speed=1200))
         profile = self.save()
         self.assertEqual(profile["result"], "Speed ceiling reached")
         self.assertNotIn("curves_cm", profile["laps"][-1])
         sessions = self.log.replay(self.root/"speed-curve.csv")
         replay, = sessions.values()
-        self.assertIn("Live 12 · replay 12", replay.summary())
+        self.assertIn("Live 9 · replay 9", replay.summary())
         out = write_analysis(self.root/"exports", sessions, replay.summary())
         with (out/"sections.csv").open() as f:
             curve, = [row for row in csv.DictReader(f) if row["curve_mm_s"]]
@@ -309,34 +338,34 @@ class SpeedTests(unittest.TestCase):
         self.assertIn("lane", self.save()["result"])
 
     def change_lane(self, lane):
-        self.frame(code(33, lane=lane, speed=650))
+        self.frame(code(33, lane=lane, speed=800))
         self.assertIsNotNone(self.d.telemetry.lateral.pending)
         self.frame(boundary(33))
         for piece in SIX[1:]:
-            self.frame(code(piece, lane=lane, speed=650) + boundary(piece))
+            self.frame(code(piece, lane=lane, speed=800) + boundary(piece))
         self.assertEqual(self.r.entries[1].lane, lane)
-        self.frame(code(33, lane=lane, speed=650))
+        self.frame(code(33, lane=lane, speed=800))
 
     def test_confirmed_adjacent_drift_repeats_step_then_scores_clean_lap(self):
         self.start()
         self.written()
-        self.frame(code(33, speed=650))
+        self.frame(code(33, speed=800))
         self.change_lane(2)
         self.assertTrue(self.d.armed)
-        self.assertEqual((self.d.target, self.r.entries[1].laps), (650, 0))
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (800, 0))
         self.assertIn("Repeat", self.r.hint(self.p))
         self.assertFalse(self.r.entries[1].course.fast.curves.snapshot())
         for piece in SIX:
-            self.frame(code(piece, lane=2, speed=655) + boundary(piece))
-        self.frame(code(33, lane=2, speed=655))
-        self.assertEqual((self.d.target, self.r.entries[1].laps), (700, 1))
+            self.frame(code(piece, lane=2, speed=805) + boundary(piece))
+        self.frame(code(33, lane=2, speed=805))
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (850, 1))
         self.c.stop_all()
         run = self.save()
         lap, = run["laps"]
         repeat, = run["repeats"]
         self.assertEqual((repeat["start_lane"], repeat["lane"]), (2, 3))
         self.assertFalse(near_target(repeat))
-        self.assertEqual((lap["lane"], lap["median_mm_s"]), (3, 655))
+        self.assertEqual((lap["lane"], lap["median_mm_s"]), (3, 805))
         self.assertTrue(all(row[0] == 3 for row in lap["curves_cm"]))
         replay, = self.log.replay(self.root/"drift.csv").values()
         self.assertEqual(replay.trials[0].mixed_laps, 1)
@@ -349,21 +378,21 @@ class SpeedTests(unittest.TestCase):
     def test_a_second_drift_at_the_same_speed_stops(self):
         self.start()
         self.written()
-        self.frame(code(33, speed=650))
+        self.frame(code(33, speed=800))
         self.change_lane(2)
         self.change_lane(1)
         run = self.save()
         self.assertIn("unstable", run["result"])
         self.assertEqual(run["laps"], [])
-        self.assertEqual(run["interrupted"]["target_mm_s"], 650)
+        self.assertEqual(run["interrupted"]["target_mm_s"], 800)
 
     def test_one_outlier_does_not_change_lanes(self):
         self.start()
         self.written()
-        self.frame(code(33, speed=650))
-        self.frame(code(33, lane=2, speed=650))
+        self.frame(code(33, speed=800))
+        self.frame(code(33, lane=2, speed=800))
         self.lap(write=False)
-        self.assertEqual(self.d.target, 700)
+        self.assertEqual(self.d.target, 850)
         self.c.stop_all()
         lap, = self.save()["laps"]
         self.assertEqual((lap["min_offset_mm"], lap["max_offset_mm"]), (-22.5, 22.5))
@@ -429,7 +458,7 @@ class SpeedWriterTests(unittest.IsolatedAsyncioTestCase):
         c.command(p, "test_mode")
         c.command(p, "prepare")
         c.command(p, "confirm")
-        await until(lambda: d._client.target == 650)
+        await until(lambda: d._client.target == 800)
         with self.assertRaises(ValueError):
             d.speed_test_step(900)
         with self.assertRaises(ValueError):
@@ -437,11 +466,11 @@ class SpeedWriterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             wire.test_speed(775)
         # Exercise the real writer independently of the synthetic lap tests.
-        for target in (700, 750, 800, 850):
+        for target in (850, 900, 950, 1000):
             p.sample(0, 0, monotonic())
             d.speed_test_step(target)
             await until(lambda: d._client.target == target)
-        self.assertEqual(d.test_written, 850)
+        self.assertEqual(d.test_written, 1000)
         await c.shutdown()
         self.assertEqual(d._client.target, 0)
         run, = Profiles(c.store).runs[d.vehicle.key]

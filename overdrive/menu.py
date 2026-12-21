@@ -7,7 +7,7 @@ from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
                       box, text, tag, emblem, prompt, vehicle_icon)
 from .drive import DEFAULT_TURBO_SECONDS, TURBO_DURATIONS
 from .inputs import ACTIONS, KEYS
-from .protocol import DEFAULT_LIMIT, MAX_SPEED, SPEED_LIMITS
+from .protocol import DEFAULT_LIMIT, MAX_SPEED, SPEED_LIMITS, TEST_SPEEDS
 from .reports import Reports
 
 MODES = {
@@ -235,13 +235,14 @@ class Menu:
                      "The newest vehicle attempt opens first.")
         elif self.mode == "calibrate":
             fixed = f"{self.cal_laps} lap{'s' if self.cal_laps != 1 else ''} · {self.speed} mm/s"
-            for i, (name, value) in enumerate((("FIXED SPEED", fixed), ("PROGRESSIVE", "650 mm/s start"))):
+            progressive = f"{TEST_SPEEDS.start} mm/s start"
+            for i, (name, value) in enumerate((("FIXED SPEED", fixed), ("PROGRESSIVE", progressive))):
                 x = 606+i*312
                 box(s, x, 356, 292, 116, BG, 10)
                 tag(s, name, x+21, 375)
                 text(s, value, x+20, 405, 26, TEXT, "bold", limit=255)
             lines = ("Choose Fixed speed or Progressive after the track check.",
-                     "Progressive tests one vehicle from 650 mm/s in steps of 50.")
+                     f"Progressive tests one vehicle from {TEST_SPEEDS.start} mm/s in steps of {TEST_SPEEDS.step}.")
         elif self.demo:
             lines = ("Connect a controller for each player." if self.pads_only
                      else "Player 1 uses the keyboard. Other players can join with controllers.",

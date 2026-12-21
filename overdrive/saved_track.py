@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .track import BUMPER_SETTINGS, Circuit, Section
-from .protocol import TEST_SPEEDS
+from .protocol import RECORDED_TEST_SPEEDS
 
 
 def encode(circuit, source):
@@ -79,7 +79,7 @@ class TrackStore:
                         or not isinstance(run.get("laps"), list) or not isinstance(run.get("result"), str)):
                     raise ValueError("Invalid speed test.")
                 for row in run["laps"]:
-                    if (not isinstance(row, dict) or row.get("target_mm_s") not in TEST_SPEEDS
+                    if (not isinstance(row, dict) or row.get("target_mm_s") not in RECORDED_TEST_SPEEDS
                             or type(row.get("fixes")) is not int
                             or not isinstance(row.get("median_mm_s"), (float, int))):
                         raise ValueError("Invalid speed result.")

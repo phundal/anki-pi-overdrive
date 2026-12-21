@@ -82,7 +82,7 @@ class Replay:
             return
         if event in ("speed_lap", "speed_stop") and self.trials:
             row = json.loads(value)
-            if not isinstance(row, dict) or row.get("target_mm_s") not in w.TEST_SPEEDS:
+            if not isinstance(row, dict) or row.get("target_mm_s") not in w.RECORDED_TEST_SPEEDS:
                 raise ValueError("Invalid speed test record.")
             if event == "speed_lap":
                 if (type(row.get("fixes")) is not int or not isinstance(row.get("median_mm_s"), (int, float))

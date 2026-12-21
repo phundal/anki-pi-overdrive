@@ -367,9 +367,12 @@ class Calibration(Race):
             if self.profiles.error:
                 return self.profiles.error
             if self.phase == "Lobby":
-                return "Connect one vehicle. Each verified lap adds 50 mm/s. Keep the rest of the track clear."
+                plan = (f"One verified lap at {self.ceiling} mm/s." if self.planned_laps == 1 else
+                        f"Each verified lap adds {w.TEST_SPEEDS.step} mm/s.")
+                return f"Connect one vehicle. {plan} Keep the rest of the track clear."
             if self.phase == "Test setup":
-                return "Start run begins motion at 650 mm/s. Watch the car. Space, Options or L2 stops the test."
+                return (f"Start run begins motion at {w.TEST_SPEEDS.start} mm/s. Watch the car. "
+                        "Space, Options or L2 stops the test.")
             if self.phase == "Sampling" and self.test:
                 repeats = self.test.data["repeats"]
                 label = "Repeat after drift" if repeats and repeats[-1]["target_mm_s"] == self.test.target else "Target"

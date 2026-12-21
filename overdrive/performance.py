@@ -7,7 +7,7 @@ from statistics import median
 from .protocol import TEST_SPEEDS
 from .track import CurveHistory
 
-CEILINGS = (800, 1000, 1200, TEST_SPEEDS[-1])
+CEILINGS = (TEST_SPEEDS.start, 1000, 1200, TEST_SPEEDS[-1])
 DEFAULT_CEILING = 1200
 GOALS = (800, 1200)
 

@@ -18,7 +18,9 @@ TRUCKS = {15, 16, 17}
 SPEED_LIMITS = (500, 650, 800)  # Manual targets in mm/s, shared by all drivers.
 DEFAULT_LIMIT = 650
 MAX_SPEED = SPEED_LIMITS[-1]  # Manual and turbo ceiling, independent of vehicle firmware.
-TEST_SPEEDS = range(650, 1501, 50)
+TEST_SPEEDS = range(800, 1501, 50)
+# Existing profiles and replays can include the earlier 650–750 mm/s steps.
+RECORDED_TEST_SPEEDS = range(650, TEST_SPEEDS.stop, TEST_SPEEDS.step)
 BRAKE_DECEL = 2500
 AUTO_ACCEL = 750
 LANES = (-67.5, -22.5, 22.5, 67.5)

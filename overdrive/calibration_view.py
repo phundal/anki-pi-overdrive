@@ -3,6 +3,7 @@ import pygame as pg
 
 from .calibration import LIMITS
 from .performance import CEILINGS, GOALS, near_target
+from .protocol import TEST_SPEEDS
 from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS, PAINT
 from .display import box, text, tag, vehicle_icon, font
 
@@ -54,7 +55,9 @@ def setting(view, r, x, field, title):
 def speed_settings(view, r, car):
     s = view.canvas
     tag(s, "CEILING  /  MM/S", 442, 177, MINT)
-    text(s, "650 start   ·   +50 per lap", 441, 199, 18, TEXT, "bold")
+    detail = (f"1 lap at {r.ceiling} mm/s" if r.planned_laps == 1 else
+              f"{TEST_SPEEDS.start} start   ·   +{TEST_SPEEDS.step} per lap")
+    text(s, detail, 441, 199, 18, TEXT, "bold")
     for i, speed in enumerate(CEILINGS):
         chosen = speed == r.ceiling
         control(view, str(speed), 720+127*i, 176, 118, ("ceiling", speed),
@@ -143,9 +146,13 @@ def review(view, c):
     text(s, "Review track scan" if scan else "Review calibration", 440, 120, 28, TEXT, "bold")
     tag(s, "MOTORS DISARMED", 1080, 128, MINT)
     box(s, 440, 171, 780, 1, BORDER, 0)
-    plan = ("1 scan lap    /    300 to 180 mm/s" if scan else
-            f"650 → {r.ceiling} mm/s    /    +50 per lap" if r.progressive else
-            f"{r.laps} lap{'s' if r.laps != 1 else ''} per car    /    {r.speed} mm/s")
+    if scan:
+        plan = "1 scan lap    /    300 to 180 mm/s"
+    elif r.progressive:
+        plan = (f"1 lap at {r.ceiling} mm/s" if r.planned_laps == 1 else
+                f"{TEST_SPEEDS.start} → {r.ceiling} mm/s    /    +{TEST_SPEEDS.step} per lap")
+    else:
+        plan = f"{r.laps} lap{'s' if r.laps != 1 else ''} per car    /    {r.speed} mm/s"
     text(s, plan, 440, 192, 23, MINT, "bold")
     for i, q in enumerate(cars):
         y = 247 + i*39
@@ -155,7 +162,7 @@ def review(view, c):
         from .map_view import draw_map
         draw_map(s, pg.Rect(829,182,390,225), r.track.tiles)
         if r.progressive:
-            tag(s, f"UP TO {r.planned_laps} VERIFIED LAPS", 441, 290, MINT)
+            tag(s, f"{r.planned_laps} VERIFIED LAP{'S' if r.planned_laps > 1 else ''}", 441, 290, MINT)
             text(s, "Place only this vehicle at the stripe.", 440, 320, 18, TEXT)
             text(s, "Clear the track and the space around it.", 440, 349, 18, TEXT)
             text(s, "Stop if it slides or misses the track.", 440, 378, 18, AMBER)

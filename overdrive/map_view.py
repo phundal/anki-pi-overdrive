@@ -182,7 +182,8 @@ def race_panel(view, c, now):
             if r.progressive:
                 title = r.test.target if r.test else r.ceiling
                 detail = "Target mm/s" if r.test else "Final target mm/s"
-                text(s, f"{e.laps} / {r.planned_laps} verified laps", 1040, 349, 17, MINT)
+                text(s, f"{e.laps} / {r.planned_laps} verified lap{'s' if r.planned_laps > 1 else ''}",
+                     1040, 349, 17, MINT)
             else:
                 title, detail = f"{e.laps}/{r.laps}", "Detected laps"
                 text(s, f"Observer marks   {len(r.marks[p.number])}", 1040, 349, 17, MUTED)
