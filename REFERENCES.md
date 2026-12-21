@@ -113,6 +113,12 @@ The console sends one absolute lane change at a time on ordinary pieces. When la
 
 For two drivers, only a timed stop before the stripe can qualify. A late first reading, a boundary after parking or loss of alignment aborts the attempt. Each car must settle and report zero speed or acknowledge a zero target followed by 1.2 seconds without further motion reports. The latter accommodates cars that stop sending position packets while parked. The grid check times out after five seconds if either stop remains unverified. Other field sizes retain visual confirmation on real hardware. All drivers must release both triggers for three seconds of red lights. Green enables manual control with a fresh navigator and zero laps.
 
+**Thermo and Skull on the eight-piece oval.** Skull reported 145/83 cm on its very first boundary, just 59 ms after an optical 34. During two-driver formation only, Trackside discards the distance for that initial exit and requires the next fresh code to be the correctly oriented 33. The existing checks still apply on all subsequent approaches. A retry keeps the confirmed map. Neither a race fault nor a turbo tap on the retry screen opens a scan.
+
+At GO, Skull also recorded 35/34 cm and 23/23 cm exits 327 ms apart with no optical stripe readings. The next fix was the expected reversed straight 36 after 240 ms. From a verified two-driver grid only, a first 30–38 cm mean exit and then an 18–26 cm mean exit 250–550 ms later can open a 550 ms window for that mapped fix at 500 mm/s or above. Each pair must agree within 3 cm. A wrong, missing or late code stops the race. This rule cannot score a lap.
+
+For the first racing lap, a fully read formation can support curve assist. Require a verified departure section, paired optical marks and wheel measurements on every ordinary section in the assigned lane, plus a live 34 reading and matching wheel exit at launch. Skull's 49/35 cm turbo turn averaged 42 cm against 41 cm during formation. The usual speed, direction, history and recovery checks still apply. A formation reference cannot authorize a wide bend at full power or replace a missing finish code. An assisted lap still needs fresh 34 and 33. The temporary reference expires at the end of the first racing lap.
+
 ## Runtime and hardware
 
 - [Bleak on macOS](https://bleak.readthedocs.io/en/stable/backends/macos.html) explains Core Bluetooth identifiers. [Troubleshooting](https://bleak.readthedocs.io/en/stable/troubleshooting.html) covers permissions, early Monterey and the need for a single running event loop.

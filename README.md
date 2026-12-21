@@ -147,7 +147,11 @@ With two controllers in Race, Trackside always runs a formation lap, regardless 
 
 ![Simulated two-player race with three red lights and both cars on the grid](docs/countdown.png)
 
-If Trackside cannot verify the grid, it requests a stop for both cars. Check the message, make sure both are stationary and ready up again for a new attempt. There is no manual grid confirmation or override. **Options** or **Space** stops the attempt. See the [two-driver test](docs/FIRST-DRIVE.md#two-driver-race) for a first hardware trial.
+**If the start or race stops**, check the reason on the **Retry** screen. The verified map and both connected cars stay selected. Once both are stationary and the loop is clear, release the triggers and press **✕** on each controller. This starts a new formation lap and race with a fresh lane draw. There is no manual grid confirmation. **□** cannot request a scan on this screen. If the layout actually changed, press **Options** or **Space** to return to the lobby and select **Rescan track**. A disconnected car must reconnect.
+
+![Retry keeps the map, both cars and the stop reason visible while drivers ready up](docs/two-player-retry.png)
+
+If someone pulls a trigger before green, Trackside identifies the driver and waits for both triggers to be released before restarting the lights. Keep the cars on the track. See the [two-driver test](docs/FIRST-DRIVE.md#two-driver-race) for a hardware trial.
 
 #### One, three or four drivers
 

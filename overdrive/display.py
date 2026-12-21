@@ -394,7 +394,8 @@ class Display:
         elif c.calibrate:
             tag(s, f" /  CALIBRATION   ·   {c.race.phase.upper()}", 267, 31, MINT)
         elif c.race:
-            tag(s, f" /  {c.race.phase.upper()}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
+            phase = "RETRY" if c.race.retry else c.race.phase.upper()
+            tag(s, f" /  {phase}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
                 267, 31, MINT)
         else:
             tag(s, " /  DRIVER CHECK" if c.check_view else " /  FREE DRIVE", 267, 31)
@@ -424,7 +425,9 @@ class Display:
             from .check_view import instructions
             instructions(self, c, warn)
             return s
-        if c.race and c.race.phase != "Lobby":
+        if c.race and c.race.retry and (not warn or c.message == c.race.retry_reason):
+            hint, warn = c.race.hint(p), False
+        elif c.race and c.race.phase != "Lobby":
             warn = c.warning and monotonic() - c.message_time < 2
             hint = c.message if warn else c.race.hint(p)
         elif warn:
@@ -494,6 +497,9 @@ class Display:
                 controls = ("T  Rescan     Enter  Connect / ready     Backspace  Release     Space  Stop"
                             if p.pad == "Keyboard" else
                             "Square  Rescan     Cross  Connect / ready     Triangle  Cars     Circle  Release     Options  Stop")
+            if c.race.retry:
+                controls = ("Enter  Ready / cancel     Space  Return to lobby" if p.pad == "Keyboard" else
+                            "Cross  Ready / cancel     Options  Return to lobby     Circle  Release car")
             if c.race.phase == "Countdown" or (c.race.pair and c.race.phase in ("Formation", "Lineup")):
                 controls = ("Up  Accelerate on green     Space  Stop all" if p.pad == "Keyboard" else
                             "R2  Accelerate on green     Options / Space  Stop all")

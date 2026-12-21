@@ -257,6 +257,7 @@ class LapReference:
         self.straight_codes = 0
         self.reference = None
         self.reference_offsets = {}
+        self.from_grid = False
         self.offsets = {}
         self.offset = None
         self.curve_lanes = {}
@@ -337,7 +338,7 @@ class LapReference:
 
     def matches_fast_curve(self, index, t, elapsed):
         left, right = t.wheels
-        if (not self.reference or not 14 <= abs(left-right) <= 20
+        if (not self.reference or self.from_grid or not 14 <= abs(left-right) <= 20
                 or not self.exits.get(0, (None, False))[1]
                 or self.sections[index].kind != ("L" if left < right else "R")
                 or index not in self.curve_lanes or t.tracked_lane != self.lane or not t.on_track
@@ -379,6 +380,8 @@ class LapReference:
     def can_assist(self, index, t, elapsed):
         """A single suspect bend can justify slowing, never a new reference."""
         left, right = t.wheels
+        if self.from_grid and (self.offset is None or abs(self.offset-self.reference_offsets[index]) > 9):
+            return False
         if (self.assisted or not self.reference or not elapsed or not self.exits.get(0, (None, False))[1]
                 or not 13 <= abs(left-right) <= 22 or not 29 <= (left+right)/2 <= 58
                 or self.sections[index].kind != ("L" if left < right else "R")
@@ -435,6 +438,8 @@ class LapReference:
                 or self.lane is None or not self.exits[0][1]
                 or (not self.racing and (self.pending_lane or self.lane != t.tracked_lane))):
             return False
+        if self.from_grid and (not self.assisted or not self.exits[len(self.sections)-1][1]):
+            return False
         if self.exits[len(self.sections)-1][1]:
             # A driver can lift or use a lower speed limit after an assist.
             # At lower speed require every optical section, including 34.
@@ -464,6 +469,10 @@ class LapReference:
         return True
 
     def finish(self, direct, mixed):
+        if self.from_grid:
+            self.reference = None
+            self.reference_offsets = {}
+            self.from_grid = False
         # Only learn optically identified turns between two real exits on
         # a direct return. Never feed recovered or interrupted laps back in.
         if mixed:
@@ -500,10 +509,12 @@ class Navigator:
     to that section. Only a matching exit can advance it. Never score a timer.
     """
     def __init__(self, circuit=None, *, staged=False, park=False, high_speed=False, curve_samples=(),
-                 progressive=False, assist=False, racing=False):
+                 progressive=False, assist=False, racing=False, grid_start=False):
         self.circuit = circuit
         enabled = high_speed and staged and not park and circuit is not None
         self.racing = enabled and racing and not progressive
+        self.grid_start = self.racing and grid_start
+        self.formation = None
         self.fast = LapReference(circuit, curve_samples, racing=self.racing) if enabled else None
         self.progressive = progressive and self.fast is not None
         self.allow_assist = assist and self.fast is not None
@@ -575,7 +586,7 @@ class Navigator:
             raise ValueError("Unknown or reverse code. Check placement and direction.")
         if self.departure_deadline is not None:
             if now > self.departure_deadline or (t.measured or 0) < 500:
-                raise ValueError("No timely departure code. Stage before the stripe.")
+                raise ValueError("No timely departure code. Check the track and retry.")
             self.departure_deadline = None
         if (self.pending or self.awaiting) and self.last_fix is not None and now - self.last_fix > 2:
             raise ValueError("No timely optical confirmation of the line.")
@@ -680,22 +691,27 @@ class Navigator:
         if self.pending:
             raise ValueError("Missed the segment after a possible crossing.")
         if self.departure_deadline is not None:
-            raise ValueError("Missed the departure code. Stage before the stripe.")
+            raise ValueError("Missed the departure code. Check the track and retry.")
         obs, self.observed = self.observed, None
-        if self.progressive and self.last_fix is None and t.wheels:
+        if (self.progressive or self.grid_start) and self.last_fix is None and t.wheels:
             # A restart can carry old wheel travel into the first exit.
             # Only a live, correctly oriented 33 can validate that case.
             left, right = t.wheels
             mean = (left+right)/2
-            if self.seeking == 0 and 50 <= mean <= 62 and abs(left-right) <= 3:
+            if self.progressive and self.seeking == 0 and 50 <= mean <= 62 and abs(left-right) <= 3:
                 self.seeking, self.index = 1, 0
                 self.departure_deadline = now + .45
                 return None
-            # A partial approach and an entire 33 may both be unread.
-            # Require the mapped tile after 33 before any further exit.
-            if (self.seeking == 1 and self.index == 1 and self.last_boundary is None
+            # When both stripe codes are unread, require the short exit
+            # and a timely optical match on the next tile. The verified grid
+            # can include the whole of 34 from before parking.
+            initial_exit = (self.index == 1 if self.progressive else
+                            self.approaching == (w.APPROACH, None))
+            if (self.seeking == 1 and initial_exit and self.last_boundary is None
                     and .25 <= elapsed <= .55 and 18 <= mean <= 26 and abs(left-right) <= 3):
                 self.last_boundary = now
+                self.index = 1
+                self.approaching = None
                 self.seeking = 2
                 self.departure_deadline = now + .55
                 return None
@@ -712,8 +728,20 @@ class Navigator:
                     self.last_boundary = now
                     self.index = 1
                     return None
+                if self.grid_start:
+                    raise ValueError("Missed the initial stripe. Ready up for a fresh formation lap.")
                 raise ValueError("Missed the initial stripe. Stage just behind it and retry.")
             self.approaching = obs if obs and obs[0] == w.APPROACH else None
+            if (self.grid_start and self.formation and self.seeking == 1
+                    and self.approaching == (w.APPROACH, self.circuit.sections[-1].reverse)
+                    and t.wheels and abs(t.wheels[0]-t.wheels[1]) <= 3 and 60 <= sum(t.wheels) <= 76):
+                # The launch completes the last, previously parked section.
+                # Use this lap for throttle reduction only. A first-lap assist
+                # still requires a live departure, history and both finish codes.
+                self.fast.reference = {i: pair for i, (pair, _) in self.formation.items()}
+                self.fast.reference[len(self.circuit.sections)-1] = t.wheels
+                self.fast.reference_offsets = {i: offset for i, (_, offset) in self.formation.items()}
+                self.fast.from_grid = True
             if not obs and self.seeking == 1 and t.wheels:
                 left, right = t.wheels
                 if self.staged and self.circuit and abs(left-right) <= 3 and 30 <= (left+right)/2 <= 38:
@@ -932,11 +960,19 @@ class RollingFormation(Navigator):
         super().__init__(circuit, staged=True, park=True)
         self.locator = QuickLineup(circuit)
         self.crossed_approach = False
+        self.measurements = {}
+
+    def baseline(self, lane):
+        """Only a fully read, settled lap can support first-lap curve assist."""
+        if (lane is None or not self.grid_approach() or len(self.measurements) != len(self.circuit.sections)-1
+                or any(abs(offset-w.LANES[lane]) > 9 for _, offset in self.measurements.values())):
+            return None
+        return self.measurements.copy()
 
     def position(self, t):
         if self.locator:
             if self.crossed_approach:
-                if t.piece != w.LINE:
+                if t.piece != w.LINE or t.last_position - self.last_exit > 2:
                     raise ValueError("Missing 33 at formation departure.")
             elif not self.locator.position(t):
                 self.last_fix = t.last_position
@@ -950,12 +986,27 @@ class RollingFormation(Navigator):
         if self.locator:
             if self.crossed_approach:
                 raise ValueError("Missing 33 at formation departure.")
+            if (self.locator.last_exit is None and self.locator.observed
+                    and self.locator.observed[0] == w.APPROACH and t.wheels
+                    and 0 <= t.last_transition - self.last_fix <= 2):
+                # The first wheel report may include travel before this run.
+                # Skull reported 145/83 cm just 59 ms after optical 34.
+                # Discard that distance only while seeking the initial 33.
+                # No map advance, braking or lap credit until a real fix.
+                self.crossed_approach = True
+                self.last_exit = t.last_transition
+                return
             self.crossed_approach = bool(self.locator.transition(t))
             self.last_exit = self.locator.last_exit
             return
+        slot = self.index
+        measured = (self.observed and t.wheels and t.lateral.pending is None and t.optical == self.first_offset
+                    and (self.paired_codes or slot == 0 and 36 <= sum(t.wheels) <= 52))
         if super().transition(t):
             # Only the timed brake before this boundary can qualify the grid.
             raise ValueError("Passed the grid before braking. Ready up for another lap.")
+        if measured and self.index != slot:
+            self.measurements[slot] = t.wheels, t.optical
 
     def marker(self, t, now):
         if self.locator:

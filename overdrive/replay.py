@@ -27,6 +27,8 @@ class Replay:
     boundaries: int = 0
     starts: int = 0
     grid_stops: int = 0
+    grid_start: bool = False
+    formation: dict | None = None
     recovery_fix: float | None = None
     phase: str = ""
     trials: list[Trial] = field(default_factory=list)
@@ -56,6 +58,9 @@ class Replay:
             # A pre-stripe stop never generates a 34 exit. A boundary or
             # initial 33 hold was already counted by the navigator below.
             self.grid_stops += 1
+            self.grid_start = isinstance(self.run, RollingFormation)
+            if self.grid_start:
+                self.formation = self.run.baseline(self.telemetry.lane)
             self.trials[-1].layout = self.track.description
             self.stop()
             return
@@ -74,6 +79,9 @@ class Replay:
             return
         if event == "phase":
             self.phase = value
+            if value not in ("Lineup", "Countdown"):
+                self.grid_start = False
+                self.formation = None
             if self.run and value == "Scanning":
                 self.run = Navigator(park=True)
                 self.trials[-1].phase = value
@@ -153,7 +161,10 @@ class Replay:
                     self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
                                          park=self.phase == "Formation", curve_samples=self.curve_samples,
                                          progressive=bool(trial.ceiling), assist=True,
-                                         high_speed=bool(trial.ceiling) or racing, racing=racing)
+                                         high_speed=bool(trial.ceiling) or racing, racing=racing,
+                                         grid_start=self.grid_start)
+                    if self.grid_start:
+                        self.run.formation = self.formation
             self.curve_samples = []
             return
         if event != "rx":

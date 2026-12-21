@@ -128,6 +128,8 @@ def race_panel(view, c, now):
     label = "TRACK MAP"
     if lobby:
         label = "SHARED TRACK   /   " + ("TWO DRIVERS" if r.pair else r.method.upper())
+    if r.retry:
+        label = "TRACK SAVED   /   TWO DRIVERS"
     tag(s, "LIVE SCAN" if scanning else label, 440, 121, MINT)
     detail = f"{len(tiles)} PIECES"
     if not scanning and not c.calibrate:
@@ -161,7 +163,8 @@ def race_panel(view, c, now):
                 continue
             markers.append((q.number, xy, stale))
     green = r.phase == "Racing" and now-r.since < 1.5
-    draw_map(s, pg.Rect(433,144,575,354), tiles, markers, green or r.phase in ("Lineup","Countdown"))
+    draw_map(s, pg.Rect(433,144,575,282 if r.retry else 354), tiles, markers,
+             green or r.phase in ("Lineup","Countdown"))
     if r.phase == "Countdown" or green:
         start_lights(s, r.count() if r.phase == "Countdown" else 0)
     box(s, 1017, 161, 1, 319, BORDER, 0)
@@ -173,6 +176,18 @@ def race_panel(view, c, now):
     hue = COLORS[p.number-1]
     if lobby:
         from .calibration_view import control
+        if r.retry:
+            tag(s, "RACE STOPPED", 1040, 170, AMBER)
+            text(s, "Try again", 1040, 200, 27, TEXT, "bold")
+            text(s, "Same track and cars", 1040, 241, 17, MINT)
+            for i, driver in enumerate(r.drivers):
+                ready = driver.number in r.entries
+                label = "Ready" if ready else "Waiting"
+                text(s, f"P{driver.number}    {label}", 1040, 296+34*i, 19, MINT if ready else MUTED)
+            control(view, "Return to lobby", 1038, 437, 188, "stop")
+            box(s, 440, 434, 560, 64, BG, 10)
+            text(s, r.retry_reason, 454, 453, 17, AMBER, "bold", limit=532)
+            return
         tag(s, "RACE START", 1040, 170, MINT)
         if r.pair:
             text(s, "Formation lap", 1040, 201, 21, TEXT, "bold")

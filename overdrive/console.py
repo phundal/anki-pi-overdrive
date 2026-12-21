@@ -10,7 +10,7 @@ from time import monotonic
 
 from . import discovery, simulator
 from .calibration import Calibration
-from .drive import CONNECT_TIMEOUT, DEFAULT_TURBO_SECONDS, Drive
+from .drive import CONNECT_TIMEOUT, DEAD_ZONE, DEFAULT_TURBO_SECONDS, Drive
 from .protocol import DEFAULT_LIMIT, TURBO_SPEED
 from .race import Race
 from .saved_track import TrackStore, encode
@@ -147,6 +147,8 @@ class Console:
         self.tell("Track confirmed. Vehicles remain disarmed.")
 
     def request_map(self, p):
+        if self.race and self.race.retry:
+            return
         if self.checking:
             self.tell("End the driver check with Options or Space before scanning.", True)
             return
@@ -216,9 +218,16 @@ class Console:
             reason = reason or "Test stopped. Check all vehicles before starting again."
             self.race.cancel(reason)
         else:
+            previous = self.race.retry_reason if reason and self.race and self.race.retry else ""
+            interrupted = (self.race and self.race.pair and self.race.phase in
+                           ("Formation", "Lineup", "Countdown", "Racing"))
             self.mapper.reset()
             if self.race and not self.track_step:
                 reason = reason or "Race stopped. Check all vehicles before lining up again."
+                if interrupted:
+                    self.race.retry_reason = reason
+                elif previous:
+                    self.race.retry_reason = previous
         for player in self.players:
             if player.drive:
                 player.drive.stop()
@@ -319,6 +328,11 @@ class Console:
         self.focus = p
         drive = p.drive
         if action == "square":
+            # A turbo tap just after a race fault must not open a scout scan
+            # under a driver's throttle and hide the reason both cars stopped.
+            if (self.race and not self.calibrate and not self.track_step and self.race.phase == "Lobby"
+                    and (self.race.retry or p.gas > DEAD_ZONE)):
+                return
             action = "map" if self.track_step or (self.mapper.phase == "Lobby" and self.stopped) else "turbo"
         self.drive_event(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
         if action == "stop":

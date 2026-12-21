@@ -7,10 +7,16 @@ from overdrive.console import Console
 from overdrive.drive import Drive
 from overdrive.replay import Replay
 from overdrive.simulator import fleet
-from overdrive.track import Circuit, RollingFormation, Section
+from overdrive.track import Circuit, Navigator, RollingFormation, Section
 from tests import confirm_map
+from tests.test_fast_tracking import wheels
 from tests.test_mapping import SIX, EIGHT, make_map, run, sequence
 from tests.test_race import code, boundary
+
+
+OVAL = Circuit(tuple(Section(*s) for s in (
+    (33, "F"), (36, "S", True), (18, "R", True), (18, "R", True),
+    (39, "S", True), (40, "S"), (17, "R", True), (20, "R", True), (34, "A"))))
 
 
 class PairGridTests(unittest.IsolatedAsyncioTestCase):
@@ -93,11 +99,25 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.r.phase, "Formation")
         self.assertTrue(all(e.course.index == 0 and not e.arrived for e in self.r.entries.values()))
 
+    def test_first_approach_discards_carried_distance_but_requires_optical_departure(self):
+        approach = bytes.fromhex("10271f2200000000270107ff8146002c01")
+        carried = bytes.fromhex("1129000000000000ff8146002c01b6009153")
+        start = [(1., approach), (1.059, carried)]
+        nav = RollingFormation(make_map())
+        self.assertFalse(run(nav, start))
+        self.assertFalse(nav.grid_approach())
+        self.assertIsNone(nav.index)
+        self.assertFalse(run(nav, [(1.7, code(33, 3))]))
+        self.assertEqual(nav.index, 0)
+        for frame in [(1.4, code(17)), (1.6, boundary(33)), (3.3, code(33))]:
+            with self.assertRaisesRegex(ValueError, "Missing 33"):
+                run(RollingFormation(make_map()), start+[frame])
+        with self.assertRaises(ValueError):
+            run(RollingFormation(make_map()), [(0., code(20)), (.5, boundary(20))]+start)
+
     def test_replay_on_eight_piece_oval_with_consecutive_identical_turns(self):
         # The saved hardware layout has right turns and reversed printed rows.
-        route = Circuit(tuple(Section(*s) for s in (
-            (33, "F"), (36, "S", True), (18, "R", True), (18, "R", True),
-            (39, "S", True), (40, "S"), (17, "R", True), (20, "R", True), (34, "A"))))
+        route = OVAL
         for brake in (True, False):
             replay = Replay(track=route)
             replay.receive(0, "phase", "Formation")
@@ -172,6 +192,7 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.r.phase, "Countdown")
         self.tick(.1, gas=1.)
         self.assertEqual(self.r.phase, "Lineup")
+        self.assertIn("P1, release R2 and L2", self.r.hint(self.b))
         self.tick(.85)
         for expected in (3, 2, 1):
             self.assertEqual((self.r.phase, self.r.count()), ("Countdown", expected))
@@ -181,6 +202,110 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(p.drive.armed and not p.drive.automatic and not p.drive.target for p in self.players))
         self.tick(.05, gas=1)
         self.assertEqual((self.a.drive.target, self.b.drive.target), (1000, 0))
+
+    def test_verified_launch_can_bridge_only_the_initial_pair_of_short_exits(self):
+        # Skull crossed both halves under R2 without reporting either code.
+        exits = [(1., bytes.fromhex("112900003ab4b441ff00fa00e80329022322")),
+                 (1.327, bytes.fromhex("112900003ab4b441ff00fa00e80387001717"))]
+        first = bytes.fromhex("102711243ab4b441ee0247ff00fa000000")
+        def course(grid=True):
+            return Navigator(OVAL, staged=True, high_speed=True, racing=True, grid_start=grid)
+
+        nav = course()
+        self.assertFalse(run(nav, exits+[(1.567, first)]))
+        self.assertEqual(nav.index, 1)
+        self.assertIsNone(nav.departure_deadline)
+        with self.assertRaises(ValueError):
+            run(course(False), exits)
+        for wrong in ((1.9, first), (1.56, code(36, 2, 700)), (1.56, code(17, 2, 700)),
+                      (1.6, boundary(36))):
+            with self.assertRaises(ValueError):
+                run(course(), exits+[wrong])
+
+    def test_turbo_tap_just_after_fault_cannot_select_a_scout(self):
+        self.park()
+        self.send(lambda lane: code(34, lane, 0))
+        self.tick(4.)
+        self.assertEqual(self.r.phase, "Racing")
+        track = self.r.track
+        drives = [p.drive for p in self.players]
+        self.c.stop_all("Race stopped.")
+        self.a.sample(1., 0., self.now)
+        self.c.command(self.a, "square")
+        self.assertEqual(self.r.phase, "Lobby")
+        self.assertEqual(self.c.message, "Race stopped.")
+        self.assertTrue(self.r.retry)
+        self.assertIsNone(self.r.scout)
+        self.assertIn("P1, release", self.r.hint(self.a))
+        for d in drives:
+            d.need_stop = False
+        self.tick(2.)
+        self.c.command(self.b, "square")
+        self.c.command(self.a, "map")
+        self.assertTrue(self.r.retry)
+        self.assertIs(self.r.track, track)
+        self.assertEqual([p.drive for p in self.players], drives)
+        self.assertFalse(self.c.track_step or self.r.scout or self.r.entries)
+        self.ready((2, 1))
+        self.assertFalse(self.r.retry_reason)
+
+    def test_first_lap_turbo_uses_formation_only_to_assist_with_confirmed_return(self):
+        # Skull's eight-piece route. A complete low-speed formation and launch
+        # supply the wheel reference. The fix after the next bend is simulated.
+        formation = RollingFormation(OVAL)
+        frames = []
+        for i, s in enumerate(OVAL.sections):
+            first = bytearray(code(s.piece, 1 if s.reverse else 2, 300, 64 if s.reverse else 0))
+            if s.kind in ("S", "R"):
+                other = first.copy()
+                other[2] += 1
+                if s.reverse:
+                    first, other = other, first
+                frames.append((i+.1, first))
+                first = other
+            frames.append((i+.3, first))
+            if s.kind != "A":
+                frames.append((i+.6, wheels(44, 38) if s.kind == "R" else boundary(s.piece)))
+        self.assertFalse(run(formation, frames))
+        self.assertIsNone(formation.baseline(1))
+        baseline = formation.baseline(2)
+        self.assertIsNotNone(baseline)
+
+        def launch(history=True, verified=True):
+            nav = Navigator(OVAL, staged=True, high_speed=True, racing=True, grid_start=True,
+                            assist=True, curve_samples=[[3, 6, 48, 39]]*3 if history else [])
+            if verified:
+                nav.formation = baseline
+            packets = [
+                (10.14, code(34, 2, 326)), (10.2, wheels(35, 34)),
+                (10.475, code(33, 2, 843)), (10.533, wheels(23, 23)),
+                (10.71, code(36, 1, 1007, 64)), (11.1, wheels(57, 57)),
+                (11.49, wheels(47, 36)), (11.88, wheels(47, 37)),
+                (12.3, code(39, 1, 1398, 64)), (12.36, wheels(58, 59))]
+            for mark, speed in enumerate((1406, 1396, 1391)):
+                fix = bytearray(code(40, 2, speed))
+                fix[2] += mark
+                packets.append((12.48+.106*mark, fix))
+            packets += [(12.75, wheels(57, 56)), (13.111, wheels(49, 35))]
+            self.assertFalse(run(nav, packets))
+            return nav
+
+        for history, verified in ((False, True), (True, False)):
+            with self.assertRaisesRegex(ValueError, "Ambiguous wheel"):
+                launch(history, verified)
+        nav = launch()
+        self.assertIsNotNone(nav.assist)
+        self.assertEqual(nav.assist.slot, 6)
+        self.assertFalse(run(nav, [(13.531, wheels(46, 36))]))
+        late = bytearray(code(34, 2, 850))
+        late[2] += 1
+        self.assertFalse(run(nav, [(13.72, code(34, 2, 850)), (13.89, late), (13.93, wheels(35, 34))]))
+        self.assertTrue(nav.needs_stripe)
+        self.assertIsNone(nav.assist)
+        self.assertTrue(run(nav, [(14.12, code(33, 2, 850))])[0].assisted)
+        self.assertIsNone(nav.fast.reference)
+        with self.assertRaisesRegex(ValueError, "Missing optical confirmation"):
+            run(launch(), [(15., code(20, 1, 850, 64))])
 
     def test_overshoot_or_wrong_lane_cannot_start_race(self):
         late = bytearray(code(34, 1, 0))

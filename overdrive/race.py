@@ -57,6 +57,7 @@ class Race:
         self.profiles = Profiles(console.store)
         self.practice = {}
         self.merging = None
+        self.retry_reason = ""
 
     def curve_samples(self, drive):
         samples = self.profiles.curve_samples(drive, self.track)
@@ -64,9 +65,10 @@ class Race:
             self.c.trace(drive.vehicle.tag, "curve_seed", json.dumps(samples))
         return samples
 
-    def driving_course(self, drive, *, progressive=False):
+    def driving_course(self, drive, *, progressive=False, grid_start=False):
         return Navigator(self.track, staged=True, high_speed=True, curve_samples=self.curve_samples(drive), assist=True,
-                         progressive=progressive, racing=self.c.race is self and not self.c.calibrate)
+                         progressive=progressive, racing=self.c.race is self and not self.c.calibrate,
+                         grid_start=grid_start)
 
     @staticmethod
     def follow(drive, nav, t, boundary):
@@ -130,6 +132,7 @@ class Race:
     def reset(self):
         self.scout = None
         self.merging = None
+        self.retry_reason = ""
         self.entries.clear()
         self.practice.clear()
         self.phase = "Lobby"
@@ -138,6 +141,11 @@ class Race:
     @property
     def pair(self):
         return not self.c.calibrate and len(self.drivers) == 2
+
+    @property
+    def retry(self):
+        return bool(self.retry_reason and self.phase == "Lobby" and self.pair
+                    and all(p.drive and p.drive.ready and not p.drive.closing for p in self.drivers))
 
     @property
     def method(self):
@@ -238,6 +246,7 @@ class Race:
             for q, lane in zip(roster, random.sample((1, 2), 2)):
                 self.entries[q.number] = Entry(RollingFormation(self.track), assigned=lane)
         quick = self.quick and not self.pair
+        self.retry_reason = ""
         self.change("Quick lineup" if quick else "Formation",
                     f"{self.method} started. Brake or Options stops everyone.")
         for q in roster:
@@ -515,7 +524,11 @@ class Race:
                     and not self._grid_intact(p, e)):
                 self.c.stop_all(f"P{p.number} left the grid. Ready up for another formation lap.")
                 return
-            if self.phase == "Racing" and self.entries[p.number].course.confirmation_expired(now):
+            if (self.phase == "Racing" and e.course.departure_deadline is not None
+                    and now > e.course.departure_deadline):
+                self.navigation_error(f"P{p.number} missed the first piece after the stripe. Ready up again.")
+                return
+            if self.phase == "Racing" and e.course.confirmation_expired(now):
                 self.navigation_error(f"P{p.number} missed the deadline for optical 33 after the approach.")
                 return
         if self.phase in ("Formation", "Quick lineup"):
@@ -571,12 +584,14 @@ class Race:
             self.change("Countdown", "Everyone is on the starting grid.")
         elif now - self.since >= 3:
             for p in roster:
-                course = self.driving_course(p.drive)
+                course = self.driving_course(p.drive, grid_start=self.pair)
                 if p.drive.arm():
                     self.c.stop_all("Start cancelled. Check all vehicles.")
                     return
                 # The first departure is worth zero, even after a manual correction.
                 entry = self.entries[p.number]
+                if self.pair:
+                    course.formation = entry.course.baseline(entry.lane)
                 entry.course = course
                 entry.laps = 0
                 entry.arrived = False
@@ -624,6 +639,8 @@ class Race:
         if self.phase in ("Lineup", "Countdown"):
             lane = entry.lane + 1
             if entry.assigned is not None:
+                if max(p.gas, p.brake) > DEAD_ZONE:
+                    return f"Lane {lane} · Release triggers"
                 return f"Lane {lane} · " + ("Ready" if entry.confirmed else "Settling")
             return f"Lane {lane} · " + ("Confirmed" if entry.confirmed else "Check line")
         if p.number == self.winner:
@@ -645,6 +662,12 @@ class Race:
             if not self.track:
                 return "Select one connected car to map the track. Press T in keyboard demo or Square on its pad."
             n = len(self.entries)
+            if self.retry:
+                held = [f"P{q.number}" for q in self.drivers if max(q.gas, q.brake) > DEAD_ZONE]
+                if held:
+                    return f"{' and '.join(held)}, release R2 and L2. Both drivers must ready up again."
+                return (f"{n}/2 ready. Check both cars and clear the track. Each driver presses {key} to retry. "
+                        "The second press starts formation.")
             if self.pair:
                 return (f"{n}/2 ready. Clear the track. {key} to {'cancel' if p.number in self.entries else 'ready up'}. "
                         "The formation lap starts when both drivers are ready.")
@@ -660,6 +683,9 @@ class Race:
             return "Automatic lap · Stay clear. Cars will stop at the start line. Brake or Options to stop all."
         if self.phase == "Lineup":
             if self.pair:
+                held = [f"P{q.number}" for q in self.drivers if max(q.gas, q.brake) > DEAD_ZONE]
+                if held:
+                    return f"{' and '.join(held)}, release R2 and L2 to start the lights. Wait for green before accelerating."
                 return "Checking both stops. Release the triggers. Countdown starts automatically."
             if not self.settled():
                 return "Wait until all vehicles have stopped before touching the track."
