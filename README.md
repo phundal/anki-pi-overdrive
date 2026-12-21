@@ -143,15 +143,15 @@ With two controllers in Race, Trackside always runs a formation lap, regardless 
 
 1. Check that both player cards show the correct cars. Clear the track and release both triggers. Each driver presses **✕** to ready up. **The second ready press starts both cars.**
 2. Trackside randomly assigns **lanes 2 and 3**. The cars find the stripe, complete one full unscored lap and brake at the line. Trackside coordinates lane changes and checks each car’s optical position and stop. Stay clear even if one car has stopped.
-3. The countdown starts automatically. One red light comes on each second. Keep both triggers released until all three turn green. Press **R2** to race. Both scores start at zero and either driver can change lanes.
+3. The lights go **red → yellow → green**. Both cars stay stopped for 1.5 seconds of red and 1.5 seconds of yellow. Hold **R2** during the lights to launch on green, or release it before green to stay stopped. The current trigger position controls acceleration. Both scores start at zero.
 
-![Simulated two-player race with three red lights and both cars on the grid](docs/countdown.png)
+![Both drivers holding R2 on yellow while their cars stay stopped](docs/countdown.png)
 
 **If the start or race stops**, check the reason on the **Retry** screen. The verified map and both connected cars stay selected. Once both are stationary and the loop is clear, release the triggers and press **✕** on each controller. This starts a new formation lap and race with a fresh lane draw. There is no manual grid confirmation. **□** cannot request a scan on this screen. If the layout actually changed, press **Options** or **Space** to return to the lobby and select **Rescan track**. A disconnected car must reconnect.
 
 ![Retry keeps the map, both cars and the stop reason visible while drivers ready up](docs/two-player-retry.png)
 
-If someone pulls a trigger before green, Trackside identifies the driver and waits for both triggers to be released before restarting the lights. Keep the cars on the track. See the [two-driver test](docs/FIRST-DRIVE.md#two-driver-race) for a hardware trial.
+Keep **L2** released through the lights. **Options** or **Space** stops everyone. See the [two-driver test](docs/FIRST-DRIVE.md#two-driver-race) for a hardware trial.
 
 #### One, three or four drivers
 
@@ -169,7 +169,7 @@ Choose a start method in the Race menu or in the lobby before anyone is ready. U
 1. Connect one vehicle per player. Leave enough room for truck trailers. Check that all lanes are clear. Release both triggers. Each driver presses **Cross** to mark ready. Press again to withdraw while waiting. **The last ready press starts automatic lineup**, including for a single player. Use **Return** in keyboard practice.
 2. Watch the player cards. Repeated track codes can delay a precise location. If Quick Lineup cannot verify the route, Trackside requests a stop, clears readiness and selects Formation Lap. Check the layout, restage at the stripe and ready up again. Changing modes never restarts the motors by itself.
 3. Verify that every vehicle has physically stopped before touching the track. Align each front bumper at the near edge of the stripe in its indicated lane by hand if needed. Each driver presses **Cross** to confirm. Conflicting position or lane readings block the countdown. If needed, press **Space**, check placement and retry. The simulator confirms the grid automatically.
-4. Keep both triggers released for **3 – 2 – 1**. Accelerate with **R2** or **Up** when all three lamps turn green. The initial departure scores zero.
+4. Watch for **red → yellow → green**. You can hold **R2** or **Up** during the countdown. The car responds only on green. The initial departure scores zero.
 
 **Finishing a race** — The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Press **✕** after a win to return to the lobby with the same map. Two drivers get a fresh lane draw when both are ready again.
 
@@ -202,6 +202,7 @@ Trackside can sometimes recover while the car is still moving. A missing optical
 
 - **Quick Lineup** starts its two-second timer when it requests movement. A plausible wheel exit with an on-track status can allow up to half a second more at 180 mm/s for the first code. Later, one missed ordinary section can be bridged if its position was unambiguous and its wheel distances match the map. The next optical reading must agree.
 - **Racing** can slow a car to a target of at most 180 mm/s when the wheels confirm progress over a missed ordinary section. Lane changes pause. A fresh matching code returns control to the current trigger input. The race stops if the gap exceeds 2.5 seconds. Without supporting evidence, the usual two-second limit applies.
+- **Finding stripe** means Trackside has recent on-track readings but cannot verify this driver's current lap. Keep driving. Only that car drops turbo and slows to at most 500 mm/s until two forward readings confirm progress. Both drivers keep their completed laps. The affected driver's next stripe starts a fresh lap and awards no point. A lost connection, explicit track loss or failed recovery still stops the race.
 - **Free drive** allows a repeated parked status during initial pickup for up to 0.6 seconds from the first throttle request. A change from on-track to off-track, an explicit loss of localization or a disconnect still triggers a stop. After a stop, check placement and re-arm.
 - **LOW BATTERY** comes from the car's status message. Charge that vehicle before troubleshooting further. Compare attempts in **Reports** and use the same lane and starting position for each test.
 

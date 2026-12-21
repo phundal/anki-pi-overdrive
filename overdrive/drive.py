@@ -17,6 +17,7 @@ TURBO_COOLDOWN = 5
 INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
 ACQUIRE_TIMEOUT = 0.6
+FORMATION_ACQUIRE_TIMEOUT = 1.0
 CRAWL_SPEED = 180
 CURVE_FRACTION = .85
 RECOVERY_AFTER = 1.5
@@ -61,6 +62,7 @@ class Drive:
         self.on_transition = None
         self.on_position_timeout = None
         self.automatic = False
+        self.grid_formation = False
         self.testing = False
         self.collecting = False
         self.test_written = 0
@@ -101,13 +103,14 @@ class Drive:
             elif self.armed and (op == 0x2B or (op == 0x3F and len(body) >= 4)) and not t.on_track:
                 # A battery flag can change while the same parked status is
                 # repeated. Never ignore a true -> false transition or 0x2b.
+                timeout = FORMATION_ACQUIRE_TIMEOUT if self.grid_formation else ACQUIRE_TIMEOUT
                 if (not self.testing and self.target and op == 0x3F and was_on_track is False
-                        and self.started and self.started <= now < self.started + ACQUIRE_TIMEOUT
+                        and self.started and self.started <= now < self.started + timeout
                         and t.last_position < self.started):
                     if self.acquire_deadline is None:
-                        self.acquire_deadline = self.started + ACQUIRE_TIMEOUT
+                        self.acquire_deadline = self.started + timeout
                         self._report("acquiring", "repeated parked status")
-                        if not self.automatic:
+                        if not self.automatic or self.grid_formation:
                             self._target(min(self.target, CRAWL_SPEED), now)
                 else:
                     cause = "localization lost" if op == 0x2B else "off-track status"
@@ -306,9 +309,11 @@ class Drive:
                 self.curve_limit = max(wire.TEST_SPEEDS.start, step * round(self.target * CURVE_FRACTION / step))
                 self._target(self.curve_limit, now)
             else:
-                self.curve_limit = 10 * round(self.speed_limit * CURVE_FRACTION / 10)
+                limit = 10 * round(self.speed_limit * CURVE_FRACTION / 10)
+                self.curve_limit = min(500, limit) if correction.slot < 0 else limit
                 self._manual_target(now)
-            self._report("curve_assist", f"slot {correction.slot} · cap {self.curve_limit} mm/s")
+            label = "reacquire route" if correction.slot < 0 else f"slot {correction.slot}"
+            self._report("curve_assist", f"{label} · cap {self.curve_limit} mm/s")
         elif self.curve_limit:
             if now > self.curve_until:
                 raise ValueError("Curve assist timed out. Check the track and reader.")
@@ -337,19 +342,19 @@ class Drive:
             self._report("input", str(target))
             self.changed.set()
 
-    def arm_error(self) -> str:
+    def arm_error(self, *, race_start=False) -> str:
         if not self.ready or self.lost or self.closing or self.need_stop:
             return "Wait for the vehicle to be ready."
         if self.telemetry.charging:
             return "Remove the vehicle from the charger."
         if not self.last_input or monotonic() - self.last_input > INPUT_TIMEOUT:
             return "Waiting for a controller reading."
-        if max(self.throttle, self.brake) > DEAD_ZONE:
+        if self.brake > DEAD_ZONE or (not race_start and self.throttle > DEAD_ZONE):
             return "Release both triggers, then arm again."
         return ""
 
-    def arm(self) -> str:
-        error = self.arm_error()
+    def arm(self, *, race_start=False) -> str:
+        error = self.arm_error(race_start=race_start)
         if error:
             return error
         self.armed = True
@@ -425,6 +430,7 @@ class Drive:
             self._report("armed", "no")
         self.armed = False
         self.automatic = False
+        self.grid_formation = False
         self.testing = False
         self.collecting = False
         self.test_written = 0

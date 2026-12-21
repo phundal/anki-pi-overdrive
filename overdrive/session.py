@@ -247,7 +247,8 @@ def summarize(path):
                 current.finish(last, value)
             if event == "warning":
                 warnings.append(f"{last:7.2f}s  {value}")
-            elif event in ("acquiring", "recovering", "recovered", "curve_assist", "curve_clear"):
+            elif event in ("acquiring", "recovering", "recovered", "curve_assist", "curve_clear",
+                          "lap_unverified", "race_synced"):
                 warnings.append(f"{last:7.2f}s  {tag}  {event} · {value}")
             if tag:
                 stats = vehicles.setdefault(tag, Stats())

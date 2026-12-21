@@ -153,13 +153,14 @@ class RaceTests(unittest.TestCase):
         d._notification(None, code(33, lane=2, speed=800))
         self.assertEqual((self.r.winner, entry.laps, entry.recovered, entry.lane), (1, 2, 1, 2))
 
-    def test_unconfirmed_fast_finish_stops_without_a_winner(self):
+    def test_unconfirmed_fast_finish_reacquires_without_a_winner(self):
         entry = self.fast_final_lap()
         entry.course.stripe_time -= .51
         self.c.poll()
-        self.assertFalse(self.p1.drive.armed)
+        self.assertTrue(self.p1.drive.armed)
         self.assertIsNone(self.r.winner)
-        self.assertIn("optical 33", self.c.message)
+        self.assertIn("optical 33", entry.course.rejoining)
+        self.assertEqual(entry.laps, 1)
 
     def test_wait_for_every_driver_and_every_arrival(self):
         p2 = self.player(16)
@@ -240,18 +241,20 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(self.r.phase, "Lineup")
         self.assertFalse(d.armed)
 
-    def test_throttle_during_countdown_cannot_launch(self):
+    def test_released_throttle_during_countdown_does_not_launch_or_cancel(self):
         self.form()
         self.press(self.p1)
         self.c.poll()
         self.p1.sample(.9, 0, monotonic())
-        self.r.since -= 3.2
         self.c.poll()
-        self.assertEqual(self.r.phase, "Lineup")
+        self.assertEqual(self.r.phase, "Countdown")
         self.assertEqual(self.p1.drive.target, 0)
         self.p1.sample(0, 0, monotonic())
+        self.r.since -= 3.2
+        self.p1.drive.telemetry.last_motion -= 3.2
         self.c.poll()
-        self.assertEqual(self.r.phase, "Lineup")
+        self.assertEqual(self.r.phase, "Racing")
+        self.assertEqual(self.p1.drive.target, 0)
 
     def test_abort_on_missing_corner_or_approach(self):
         for route in ((33, 17, 36), (33, 34), (33, 17, 18, 36, 20, 23, 33),

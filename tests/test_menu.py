@@ -14,7 +14,7 @@ import pygame as pg
 
 from overdrive.__main__ import window
 from overdrive.console import Console
-from overdrive.display import Display, MINT, RED, SIZE, SUB, TEXT, face_button, font, prompt
+from overdrive.display import Display, RED, SIZE, SUB, TEXT, face_button, font, prompt
 from overdrive.drive import Drive
 from overdrive.inputs import Inputs
 from overdrive.menu import Menu
@@ -46,10 +46,12 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn("lineup", [a for _, a in self.view.buttons])
         c.command(c.focus, "lineup")
         self.assertEqual(c.race.method, "Two-player formation")
-        for count, colors in ((3, (RED, SUB, SUB)), (2, (RED, RED, SUB)),
-                              (1, (RED, RED, RED)), (0, (MINT, MINT, MINT))):
-            c.race.change("Countdown" if count else "Racing", "")
-            with patch.object(c.race, "count", return_value=count):
+        for elapsed, colors in ((0, (RED, SUB, SUB)), (1.49, (RED, SUB, SUB)),
+                                (1.5, (SUB, "#ffdf49", SUB)), (2.99, (SUB, "#ffdf49", SUB)),
+                                (3, (SUB, SUB, "#46ef88"))):
+            c.race.change("Countdown" if elapsed < 3 else "Racing", "")
+            c.race.since = 10 if elapsed < 3 else 13
+            with patch("overdrive.display.monotonic", return_value=10+elapsed):
                 self.view.draw(c)
             actual = [self.view.canvas.get_at((x, 321)) for x in (642, 720, 798)]
             self.assertEqual(actual, [pg.Color(color) for color in colors])

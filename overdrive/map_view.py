@@ -16,13 +16,16 @@ def centered(s, value, xy, size, color, style="bold"):
     s.blit(glyph, glyph.get_rect(center=xy))
 
 
-def start_lights(s, remaining):
-    """Light one red lamp per second. All three turn green together at GO."""
+START_COLORS = {"Red": RED, "Yellow": "#ffdf49", "Green": "#46ef88"}
+
+
+def start_lights(s, signal):
+    """Exactly one lamp is lit. Only the Racing phase can show green."""
     box(s, 590, 282, 260, 78, BG, 23)
     box(s, 590, 282, 260, 78, BORDER, 23, 2)
-    for i in range(3):
+    for i, (name, hue) in enumerate(START_COLORS.items()):
         center = (642 + i*78, 321)
-        color = MINT if remaining == 0 else RED if i < 4-remaining else SUB
+        color = hue if signal == name else SUB
         pg.draw.circle(s, BORDER, center, 31)
         pg.draw.circle(s, color, center, 26)
 
@@ -166,7 +169,7 @@ def race_panel(view, c, now):
     draw_map(s, pg.Rect(433,144,575,282 if r.retry else 354), tiles, markers,
              green or r.phase in ("Lineup","Countdown"))
     if r.phase == "Countdown" or green:
-        start_lights(s, r.count() if r.phase == "Countdown" else 0)
+        start_lights(s, r.signal(now))
     box(s, 1017, 161, 1, 319, BORDER, 0)
     p = c.players[r.scout-1] if scanning else c.focus
     if r.phase in ("Sampling", "Complete") and p.number not in r.entries:
@@ -211,13 +214,15 @@ def race_panel(view, c, now):
     tag(s, f"P{p.number}  /  " + ("RECORDING" if recording else r.phase.upper()), 1040, 170, hue)
     text(s, d.vehicle.name if d else "Choose car", 1040, 199, 21, TEXT, "bold", limit=190)
     if r.phase == "Countdown":
-        title, detail = r.count(), "Hold at the line"
+        title, detail = r.count(), "Ready" if r.signal(now) == "Red" else "Set"
+        hue = START_COLORS[r.signal(now)]
     elif r.phase == "Finished":
         title, detail = f"P{r.winner}", "Winner"
     elif r.phase == "Review":
         title, detail = "?", "Check finish"
     elif r.phase == "Racing" and now-r.since<1.5:
         title, detail = "GO", "Take control"
+        hue = START_COLORS["Green"]
     elif p.number in r.entries:
         e = r.entries[p.number]
         if r.phase in ("Sampling", "Complete"):

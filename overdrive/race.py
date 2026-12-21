@@ -13,6 +13,8 @@ from .performance import Profiles
 from .track import (APPROACH_REMAINING_MM, BUMPER_SETTINGS, DEFAULT_BUMPER_MM, LAST_MARK_REMAINING_MM,
                     Navigator, QuickLineup, RollingFormation, fraction, wheel_kind)
 
+COUNTDOWN_SECONDS = 3
+
 
 def brake_delay(measured, setback, *, simulated=False):
     """Estimate time to issue STOP after the first mark on approach 34."""
@@ -73,9 +75,14 @@ class Race:
     @staticmethod
     def follow(drive, nav, t, boundary):
         previous = nav.assist
-        crossing = nav.transition(t) if boundary else nav.position(t)
+        rejoining = nav.rejoining
+        crossing = nav.read(t, boundary)
         if nav.assist is not previous:
             drive.curve_assist(nav.assist)
+        if nav.gap_reason:
+            drive._report("lap_unverified", nav.gap_reason)
+        if (rejoining or nav.gap_reason) and not nav.rejoining:
+            drive._report("race_synced", "optical 33")
         return crossing
 
     def _practice(self, p, t, boundary):
@@ -254,6 +261,7 @@ class Race:
                 self.c.stop_all("Could not line up. Check all vehicles.")
                 return
             assigned = self.entries[q.number].assigned
+            q.drive.grid_formation = assigned is not None
             if assigned is not None and self.c.trace:
                 self.c.trace(q.drive.vehicle.tag, "grid_lane", str(assigned+1))
             # Give stationary cars a chance to report the stripe before rolling.
@@ -464,7 +472,7 @@ class Race:
         for i in moving:
             e = entries[i]
             approach = e.course.expected and e.course.expected.kind == "A"
-            speed = CRAWL_SPEED if i == slow or approach else 300
+            speed = CRAWL_SPEED if i == slow or approach or roster[i].drive.acquire_deadline is not None else 300
             if roster[i].drive.target != speed:
                 roster[i].drive.formation_speed(speed)
 
@@ -529,8 +537,17 @@ class Race:
                 self.navigation_error(f"P{p.number} missed the first piece after the stripe. Ready up again.")
                 return
             if self.phase == "Racing" and e.course.confirmation_expired(now):
-                self.navigation_error(f"P{p.number} missed the deadline for optical 33 after the approach.")
-                return
+                reason = "Missed the deadline for optical 33 after the approach."
+                if e.course.rejoin(d.telemetry, now, reason):
+                    try:
+                        d.curve_assist(e.course.assist)
+                    except ValueError as error:
+                        self.navigation_error(f"P{p.number} · {error}")
+                        return
+                    d._report("lap_unverified", reason)
+                else:
+                    self.navigation_error(f"P{p.number} · {reason}")
+                    return
         if self.phase in ("Formation", "Quick lineup"):
             if now - self.since >= 45:
                 self.navigation_error("Lineup timed out. Check the circuit and direction.")
@@ -571,7 +588,7 @@ class Race:
         for p in roster:
             e = self.entries[p.number]
             d = p.drive
-            if (not settled or not self.line_clear(p) or d.arm_error()
+            if (not settled or not self.line_clear(p) or d.arm_error(race_start=True)
                     or (self.phase == "Countdown" and d.telemetry.last_motion > self.since)):
                 e.confirmed = False
             elif self.pair or self.c.demo:
@@ -582,10 +599,12 @@ class Race:
             return
         if self.phase == "Lineup":
             self.change("Countdown", "Everyone is on the starting grid.")
-        elif now - self.since >= 3:
+        elif now - self.since >= COUNTDOWN_SECONDS:
             for p in roster:
                 course = self.driving_course(p.drive, grid_start=self.pair)
-                if p.drive.arm():
+                # Keep the cars disarmed through red and yellow. The first
+                # controller sample after green applies only the current R2.
+                if p.drive.arm(race_start=True):
                     self.c.stop_all("Start cancelled. Check all vehicles.")
                     return
                 # The first departure is worth zero, even after a manual correction.
@@ -639,18 +658,26 @@ class Race:
         if self.phase in ("Lineup", "Countdown"):
             lane = entry.lane + 1
             if entry.assigned is not None:
-                if max(p.gas, p.brake) > DEAD_ZONE:
-                    return f"Lane {lane} · Release triggers"
+                if p.brake > DEAD_ZONE:
+                    return f"Lane {lane} · Release L2"
+                if self.phase == "Countdown" and p.gas > DEAD_ZONE:
+                    return f"Lane {lane} · R2 held"
                 return f"Lane {lane} · " + ("Ready" if entry.confirmed else "Settling")
             return f"Lane {lane} · " + ("Confirmed" if entry.confirmed else "Check line")
         if p.number == self.winner:
             return "Winner"
+        if entry.course.rejoining:
+            return f"{entry.laps}/{self.laps} · Finding stripe"
         return f"Laps  {entry.laps} / {self.laps}"
 
     def hint(self, p):
         key = "Enter" if p.pad == "Keyboard" else "Cross"
         if self.phase == "Racing" and p.drive and p.drive.recovering:
             return "Seeking the next track code. Speed limited, lane changes paused. Brake or Space to stop."
+        if self.phase == "Racing":
+            seeking = [f"P{n}" for n, e in self.entries.items() if e.course.rejoining]
+            if seeking:
+                return f"{' and '.join(seeking)} · Keep driving. Confirmed laps saved. Counting resumes at the next stripe."
         if self.phase == "Scan setup":
             key = "Enter" if self.c.players[self.scout-1].pad == "Keyboard" else "Cross"
             return f"Only P{self.scout} on track, just before stripe. Clear the track. {key} starts movement. Space cancels."
@@ -683,10 +710,10 @@ class Race:
             return "Automatic lap · Stay clear. Cars will stop at the start line. Brake or Options to stop all."
         if self.phase == "Lineup":
             if self.pair:
-                held = [f"P{q.number}" for q in self.drivers if max(q.gas, q.brake) > DEAD_ZONE]
+                held = [f"P{q.number}" for q in self.drivers if q.brake > DEAD_ZONE]
                 if held:
-                    return f"{' and '.join(held)}, release R2 and L2 to start the lights. Wait for green before accelerating."
-                return "Checking both stops. Release the triggers. Countdown starts automatically."
+                    return f"{' and '.join(held)}, release L2 to start the lights."
+                return "Checking both stops. Countdown starts automatically."
             if not self.settled():
                 return "Wait until all vehicles have stopped before touching the track."
             misplaced = [f"P{q.number}" for q in self.drivers if not self.line_clear(q)]
@@ -694,10 +721,16 @@ class Race:
                 return f"Once stopped, align {', '.join(misplaced)} by hand with front bumpers at the near edge of the stripe."
             return f"Check front bumpers at the near edge of the stripe. Adjust by hand if needed. {key} confirms."
         if self.phase == "Countdown":
-            return f"{self.count()}   ·   Keep both triggers released until the lights turn green."
+            gas = "Up" if p.pad == "Keyboard" else "R2"
+            return f"Hold {gas} to launch on green. Release it before green to stay stopped."
         if self.phase == "Finished":
             return f"Player {self.winner} wins! Press {key} for a rematch."
         return "GO! Accelerate now." if monotonic() - self.since < 2 else "Race in progress. Options or Space stops everyone."
 
     def count(self):
-        return max(1, math.ceil(3 - (monotonic() - self.since)))
+        return max(1, math.ceil(COUNTDOWN_SECONDS - (monotonic() - self.since)))
+
+    def signal(self, now):
+        if self.phase == "Racing":
+            return "Green"
+        return "Red" if now - self.since < COUNTDOWN_SECONDS / 2 else "Yellow"

@@ -37,7 +37,7 @@ class Replay:
     collection: Collection | None = None
 
     def stop(self):
-        if self.run and self.run.assist:
+        if self.run and self.run.assist and self.run.assist.slot >= 0:
             self.reviews.append(f"{self.run.last_exit:.3f}s · stopped before curve assist confirmation")
         elif self.run and self.run.needs_stripe:
             self.reviews.append(f"{self.run.stripe_time:.3f}s · stopped before optical 33 confirmation")
@@ -50,6 +50,12 @@ class Replay:
         self.recovery_fix = None
 
     def receive(self, now, event, value):
+        # A polling deadline can expire between packets. Packet-driven gaps
+        # are already handled by read(), including a late 33 that reanchors.
+        if event == "lap_unverified" and self.run and self.run.racing and self.run.needs_stripe:
+            if self.run.rejoin(self.telemetry, now, value):
+                self.reviews.append(f"{now:.3f}s · lap unverified · {value}")
+            return
         if event == "grid_lane" and self.phase == "Formation" and self.run and self.track:
             self.run = RollingFormation(self.track)
             return
@@ -201,7 +207,9 @@ class Replay:
                 if self.run.last_fix is not None and now - self.run.last_fix > limit:
                     raise ValueError(f"optical gap over {limit:g} seconds")
                 expected = self.run.expected
-                cross = self.run.position(t) if op == 0x27 else self.run.transition(t)
+                cross = self.run.read(t, op == 0x29)
+                if self.run.gap_reason:
+                    self.reviews.append(f"{now:.3f}s · lap unverified · {self.run.gap_reason}")
                 if sample and expected and self.run.fast and self.run.last_boundary == now:
                     # Keep the raw wheel columns, but show the mapped geometry
                     # accepted by the live detector for a provisional exit.

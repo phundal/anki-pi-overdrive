@@ -46,12 +46,12 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(self.r.entries[p.number].assigned for p in self.players), lanes)
         self.assertTrue(all(p.drive.automatic for p in self.players))
 
-    def tick(self, seconds=.1, gas=0.):
+    def tick(self, seconds=.1, gas=0., second=0.):
         end = self.now+seconds
         while self.now < end:
             self.now = min(end, self.now+.05)
             for p in self.players:
-                p.sample(gas if p is self.a else 0., 0., self.now)
+                p.sample(gas if p is self.a else second, 0., self.now)
             self.c.poll()
 
     def send(self, packet):
@@ -177,7 +177,7 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.r.entries[2].aligned)
         self.assertEqual([v for _,k,v in self.rows if k == "grid_lane"], ["3", "2"])
 
-    def test_automatic_countdown_waits_for_both_stops_and_release(self):
+    def test_automatic_countdown_waits_for_stops_and_accepts_held_r2(self):
         self.park()
         self.a.drive._notification(None, code(34, 1, 0))
         self.tick(1.3)
@@ -190,18 +190,43 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.r.phase, "Lineup")
         self.tick(.25)
         self.assertEqual(self.r.phase, "Countdown")
-        self.tick(.1, gas=1.)
-        self.assertEqual(self.r.phase, "Lineup")
-        self.assertIn("P1, release R2 and L2", self.r.hint(self.b))
-        self.tick(.85)
+        start = self.r.since
         for expected in (3, 2, 1):
             self.assertEqual((self.r.phase, self.r.count()), ("Countdown", expected))
             self.assertTrue(all(not p.drive.armed and not p.drive.target for p in self.players))
-            self.tick(1.)
+            self.assertEqual(self.r.since, start)
+            self.tick(1., gas=1.)
         self.assertEqual(self.r.phase, "Racing")
-        self.assertTrue(all(p.drive.armed and not p.drive.automatic and not p.drive.target for p in self.players))
+        self.assertTrue(all(p.drive.armed and not p.drive.automatic for p in self.players))
         self.tick(.05, gas=1)
         self.assertEqual((self.a.drive.target, self.b.drive.target), (1000, 0))
+
+    def test_grid_acquisition_accepts_skull_fix_without_renewing_parked_deadline(self):
+        d = self.b.drive
+        d._notification(None, bytes.fromhex("053f00000001"))
+        self.ready()
+        self.tick(.585)
+        d._notification(None, bytes.fromhex("053f00000000"))
+        self.tick(.18)
+        self.assertEqual((d.armed, d.target), (True, 180))
+        d._notification(None, code(34, 2, 251))
+        self.tick(.05)
+        self.assertIsNone(d.acquire_deadline)
+        self.assertTrue(d.armed)
+        d._notification(None, w.packet(0x2b))
+        self.assertFalse(any(q.drive.armed for q in self.players))
+
+    def test_grid_parked_status_without_a_fix_still_stops(self):
+        d = self.a.drive
+        parked = bytes.fromhex("053f00000000")
+        d._notification(None, parked)
+        self.ready()
+        for _ in range(3):
+            self.tick(.3)
+            d._notification(None, parked)
+        self.tick(.12)
+        self.assertFalse(any(q.drive.armed for q in self.players))
+        self.assertIn("did not acquire", self.c.message)
 
     def test_verified_launch_can_bridge_only_the_initial_pair_of_short_exits(self):
         # Skull crossed both halves under R2 without reporting either code.
@@ -249,6 +274,54 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.ready((2, 1))
         self.assertFalse(self.r.retry_reason)
 
+    def test_noisy_turn_trims_one_car_and_rejoins_at_zero_credit(self):
+        self.park()
+        self.send(lambda lane: code(34, lane, 0))
+        self.tick(4.)
+        a, b = self.a.drive, self.b.drive
+        self.tick(.05, 1., 1.)
+        self.send(lambda lane: code(33, lane, 850))
+        self.tick(.2, 1., 1.)
+        self.send(lambda lane: boundary(33))
+        self.tick(.2, 1., 1.)
+        self.send(lambda lane: code(17, lane, 1000))
+        self.tick(.2, 1., 1.)
+        a.start_turbo()
+        a._notification(None, wheels(35, 50))
+        b._notification(None, boundary(17))
+        self.assertTrue(a.armed and b.armed)
+        self.assertEqual((a.target, b.target), (500, 1000))
+        self.assertEqual(a.turbo_ready_at, self.now+5)
+        self.assertIn("Finding stripe", self.r.status(self.a))
+        for piece in SIX[2:]:
+            self.tick(.2, 1., 1.)
+            self.send(lambda lane: code(piece, lane, 700))
+            self.tick(.2, 1., 1.)
+            self.send(lambda lane: boundary(piece))
+        self.assertEqual((a.target, b.target), (1000, 1000))
+        self.tick(.2, 1., 1.)
+        self.send(lambda lane: code(33, lane, 850))
+        self.assertEqual((self.r.entries[1].laps, self.r.entries[2].laps), (0, 1))
+        self.assertFalse(self.r.entries[1].course.rejoining)
+        for piece in SIX:
+            self.section(piece, .25)
+        self.send(lambda lane: code(33, lane, 850))
+        self.assertEqual((self.r.entries[1].laps, self.r.entries[2].laps), (1, 2))
+        self.assertEqual(self.r.phase, "Racing")
+        self.assertEqual([k for _, k, _ in self.rows if k in ("lap_unverified", "race_synced")],
+                         ["lap_unverified", "race_synced"])
+
+    def test_replay_can_end_during_reacquisition_before_any_new_boundary(self):
+        replay = Replay(phase="Countdown", track=make_map())
+        replay.receive(0, "armed", "yes")
+        replay.receive(.01, "phase", "Racing")
+        for at, packet in ((.1, code(33)), (.4, boundary(33)), (.6, code(17)), (1., wheels(35, 50))):
+            replay.receive(at, "rx", packet.hex())
+        self.assertTrue(replay.run.rejoining)
+        replay.receive(1.1, "armed", "no")
+        self.assertEqual(len(replay.reviews), 1)
+        self.assertFalse(replay.passes)
+
     def test_first_lap_turbo_uses_formation_only_to_assist_with_confirmed_return(self):
         # Skull's eight-piece route. A complete low-speed formation and launch
         # supply the wheel reference. The fix after the next bend is simulated.
@@ -271,7 +344,7 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         baseline = formation.baseline(2)
         self.assertIsNotNone(baseline)
 
-        def launch(history=True, verified=True):
+        def launch(history=True, verified=True, sparse=False):
             nav = Navigator(OVAL, staged=True, high_speed=True, racing=True, grid_start=True,
                             assist=True, curve_samples=[[3, 6, 48, 39]]*3 if history else [])
             if verified:
@@ -287,6 +360,16 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
                 fix[2] += mark
                 packets.append((12.48+.106*mark, fix))
             packets += [(12.75, wheels(57, 56)), (13.111, wheels(49, 35))]
+            if sparse:
+                # Skull saw one code on the second 18 during formation.
+                # During the race 39 was unread but both neighbors were seen.
+                single = RollingFormation(OVAL)
+                self.assertFalse(run(single, [(at, p) for at, p in frames if at != 3.1]))
+                nav.formation = single.baseline(2)
+                self.assertIsNotNone(nav.formation)
+                packets[7:10] = [(11.78, code(18, 1, 994, 64)), (11.88, wheels(47, 36)),
+                                 (12.272, wheels(57, 58))]
+                packets[-1] = 13.1103, wheels(49, 34)
             self.assertFalse(run(nav, packets))
             return nav
 
@@ -303,7 +386,15 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(nav.needs_stripe)
         self.assertIsNone(nav.assist)
         self.assertTrue(run(nav, [(14.12, code(33, 2, 850))])[0].assisted)
-        self.assertIsNone(nav.fast.reference)
+        self.assertTrue(nav.fast.from_grid)
+        self.assertEqual(nav.fast.reference[6], (44, 38))
+        nav = launch(sparse=True)
+        self.assertTrue(nav.assist)
+        self.assertFalse(run(nav, [(13.502, wheels(46, 36)), (13.89, late), (13.93, wheels(35, 34))]))
+        self.assertTrue(nav.needs_stripe)
+        lap, = run(nav, [(14.12, code(33, 2, 850))])
+        self.assertTrue(lap.assisted)
+        self.assertEqual(lap.missed, 4)
         with self.assertRaisesRegex(ValueError, "Missing optical confirmation"):
             run(launch(), [(15., code(20, 1, 850, 64))])
 

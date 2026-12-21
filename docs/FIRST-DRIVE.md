@@ -56,7 +56,7 @@ For a [turbo test](../README.md#turbo-for-overtaking), try the simulator first. 
 2. Wake both cars and press **△** or **S** once. On each controller use D-pad up/down to select a different car, then press **✕** to connect. Check the two player cards and **Lanes 2 and 3** in the lobby.
 3. Leave the cars on the loop facing the arrows with space to roll and change lanes. For the first run try different stretches. Keep the track clear. Release the triggers, then press **✕** on each controller. **The second press starts automatic movement.** Use **Options** or **Space** to stop both.
 4. Watch the random assignments. Each car should find the stripe, run one full lap and stop with its front bumper at the line. The first car waits for the other. If the lineup looks wrong, stop both and adjust the affected car’s brake offset in the lobby before retrying. The software estimates spacing and bumper position.
-5. Look for one, two and then three red lights. Keep triggers released until all three turn green together. Check that both scores read zero. Accelerate separately with **R2** to verify each controller operates its own car. Check that only a complete racing lap scores.
+5. Watch for red, then yellow, then green. In the simulator, hold **R2** for one driver during red and tap and release it for the other during yellow. Check that neither moves until green, that only the driver still holding R2 launches, and that both scores read zero. Keep **L2** released. Only a complete verified racing lap should score.
 
 ![Both drivers have manual control when the start lights turn green](two-player-go.png)
 

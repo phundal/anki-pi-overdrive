@@ -511,8 +511,8 @@ class Display:
                 controls = ("Enter  Ready / cancel     Space  Return to lobby" if p.pad == "Keyboard" else
                             "Cross  Ready / cancel     Options  Return to lobby     Circle  Release car")
             if c.race.phase == "Countdown" or (c.race.pair and c.race.phase in ("Formation", "Lineup")):
-                controls = ("Up  Accelerate on green     Space  Stop all" if p.pad == "Keyboard" else
-                            "R2  Accelerate on green     Options / Space  Stop all")
+                controls = ("Up  Launch on green     Space  Stop all" if p.pad == "Keyboard" else
+                            "R2  Launch on green     Options / Space  Stop all")
         if d and d.armed and not d.automatic and (not c.race or c.race.phase == "Racing"):
             controls = driving_controls(c, p.pad == "Keyboard")
         if c.calibrate:
