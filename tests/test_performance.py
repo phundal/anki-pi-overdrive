@@ -386,6 +386,111 @@ class SpeedTests(unittest.TestCase):
         self.assertEqual(run["laps"], [])
         self.assertEqual(run["interrupted"]["target_mm_s"], 800)
 
+    def assisted_bend(self, wheels=(33, 51)):
+        self.assertEqual(self.d.target, 1000)
+        self.written()
+        for piece in SIX[:3]:
+            self.frame(code(piece, speed=1000) + boundary(piece))
+        for i in range(3):
+            fix = bytearray(code(40, speed=1000))
+            fix[2] += i
+            self.frame(fix)
+        self.frame(boundary(40))
+        self.now += .22
+        self.p.sample(0, 0, self.now)
+        self.frame(wire.packet(0x29, bytes(14) + bytes(wheels)))
+
+    def finish_assisted_lap(self):
+        self.assisted_bend()
+        d = self.d
+        self.assertEqual((d.target, d.curve_limit, d.request), (850, 850, 0))
+        self.assertIn("Curve assist", self.r.hint(self.p))
+        self.written()
+        fix = bytearray(code(20, speed=850))
+        self.frame(fix)
+        self.frame(fix)
+        self.assertEqual(d.target, 850, "duplicate optical codes cannot release the cap")
+        fix[2] += 1
+        self.frame(fix)
+        self.assertEqual((d.target, d.curve_limit), (1000, 0))
+        self.written()
+        self.frame(boundary(20))
+        self.frame(code(34, speed=1000) + boundary(34))
+        self.frame(code(33, speed=1000))
+
+    def test_assist_requires_clean_repeat_and_replays_without_training(self):
+        self.start()
+        for _ in range(4):
+            self.lap()
+        nav = self.r.entries[1].course
+        before = nav.fast.curves.snapshot()
+        self.finish_assisted_lap()
+        self.assertEqual(nav.fast.curves.snapshot(), before)
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (1000, 4))
+        self.assertIn("Repeat after assist", self.r.hint(self.p))
+        self.lap()
+        self.assertEqual(self.d.target, 1050)
+        self.c.stop_all()
+        run = self.save()
+        repeat, = run["repeats"]
+        self.assertEqual(repeat["curve_assist"], dict(slot=4, limit_mm_s=850, wheels_cm=[33,51]))
+        self.assertFalse(near_target(repeat))
+        self.assertEqual(len(run["laps"]), 5)
+        sessions = self.log.replay(self.root/"assist.csv")
+        replay, = sessions.values()
+        self.assertIn("Live 5 · replay 5", replay.summary())
+        trial, = replay.trials
+        self.assertEqual(trial.attempt()["assisted_laps"], 1)
+        self.assertAlmostEqual(list(trial.lap_rows())[-1]["interval_s"], 1.6)
+        out = write_analysis(self.root/"assist", sessions, replay.summary())
+        with (out/"sections.csv").open() as f:
+            sample, = [row for row in csv.DictReader(f) if row["curve_assist"]]
+        self.assertEqual((sample["slot"], sample["target_mm_s"]), ("4", "1000"))
+
+    def test_repeated_assist_at_one_speed_stops_without_promotion(self):
+        self.start()
+        for _ in range(4):
+            self.lap()
+        self.finish_assisted_lap()
+        self.finish_assisted_lap()
+        run = self.save()
+        self.assertIn("repeat lap", run["result"])
+        self.assertEqual(run["laps"][-1]["target_mm_s"], 950)
+
+    def test_assist_timeout_brake_off_track_and_wrong_fix_cannot_resume(self):
+        for error in ("timed out", "brake", "lost the track", "Expected piece", "Lost the lane"):
+            with self.subTest(error=error):
+                self.start()
+                for _ in range(4):
+                    self.lap()
+                self.assisted_bend()
+                self.assertEqual(self.d.curve_limit, 850)
+                self.written()
+                if error == "timed out":
+                    for _ in range(7):
+                        self.frame(wire.packet(0x17))
+                elif error == "brake":
+                    self.p.sample(0, 1, self.now)
+                elif error == "lost the track":
+                    self.frame(wire.packet(0x2b))
+                elif error == "Expected piece":
+                    self.frame(code(17))
+                else:
+                    self.frame(code(20, lane=2))
+                self.assertIn(error, self.c.message)
+                self.frame(code(20))
+                self.assertEqual((self.d.target, self.d.curve_limit, self.d.armed), (0, 0, False))
+                self.assertIn("curve_assist", self.save()["interrupted"])
+
+    def test_assist_rejects_wrong_direction_excessive_split_and_wrong_radius(self):
+        for pair in ((51, 33), (30, 55), (38, 56), (76, 67)):
+            with self.subTest(pair=pair):
+                self.start()
+                for _ in range(4):
+                    self.lap()
+                self.assisted_bend(pair)
+                self.assertIn("Ambiguous", self.save()["result"])
+
     def test_one_outlier_does_not_change_lanes(self):
         self.start()
         self.written()

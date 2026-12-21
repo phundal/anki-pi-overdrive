@@ -51,13 +51,37 @@ class Race:
         self.scout = None
         self.bumpers = {}
         self.profiles = Profiles(console.store)
+        self.practice = {}
 
     def driving_course(self, drive, *, progressive=False):
         samples = self.profiles.curve_samples(drive, self.track)
         if samples and self.c.trace:
             self.c.trace(drive.vehicle.tag, "curve_seed", json.dumps(samples))
-        return Navigator(self.track, staged=True, high_speed=True, curve_samples=samples,
+        return Navigator(self.track, staged=True, high_speed=True, curve_samples=samples, assist=True,
                          progressive=progressive)
+
+    @staticmethod
+    def follow(drive, nav, t, boundary):
+        previous = nav.assist
+        crossing = nav.transition(t) if boundary else nav.position(t)
+        if nav.assist is not previous:
+            drive.curve_assist(nav.assist)
+        return crossing
+
+    def _practice(self, p, t, boundary):
+        # Free drive can start anywhere. Wait for the stripe and a clean lap
+        # before offering help. Never score or enforce the route in practice.
+        nav = self.practice.get(p.number)
+        if nav is None:
+            if boundary or t.piece != wire.LINE or not self.track:
+                return
+            nav = self.practice[p.number] = self.driving_course(p.drive)
+        try:
+            self.follow(p.drive, nav, t, boundary)
+        except ValueError as exc:
+            self.practice.pop(p.number, None)
+            if p.drive.curve_limit or nav.assist:
+                self.navigation_error(f"P{p.number} · {exc}")
 
     def bumper(self, p):
         return self.bumpers.get(p.drive.vehicle.key, DEFAULT_BUMPER_MM)
@@ -98,6 +122,7 @@ class Race:
     def reset(self):
         self.scout = None
         self.entries.clear()
+        self.practice.clear()
         self.phase = "Lobby"
         self.winner = None
 
@@ -247,6 +272,9 @@ class Race:
     def _update(self, p, t, boundary):
         if not p.drive or p.drive.closing or not p.drive.armed:
             return
+        if not self.c.race and not self.c.track_step and not self.c.checking and self.phase == "Lobby":
+            self._practice(p, t, boundary)
+            return
         if self.phase not in ("Scanning", "Quick lineup", "Formation", "Racing") or p.number not in self.entries:
             return
         entry = self.entries[p.number]
@@ -273,7 +301,7 @@ class Race:
         missed_tile = (boundary and self.phase == "Racing" and nav.observed is None
                        and nav.expected and nav.expected.kind in ("S", "L", "R"))
         try:
-            crossing = nav.transition(t) if boundary else nav.position(t)
+            crossing = self.follow(p.drive, nav, t, boundary)
         except ValueError as exc:
             self.navigation_error(f"P{p.number} · {exc}")
             return

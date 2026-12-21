@@ -231,7 +231,7 @@ class Calibration(Race):
             if not boundary:
                 if t.lane is None:
                     raise ValueError("Invalid lane reading.")
-                if self.test and d.test_written == self.test.target:
+                if self.test and (self.test.assist or d.test_written == self.test.target):
                     self.test.position(t, now)
                 if (len(self.entries) > 1 and nav.index is None and not nav.seeking
                         and t.piece not in (w.APPROACH, w.LINE)):
@@ -249,25 +249,28 @@ class Calibration(Race):
                     self.c.trace(d.vehicle.tag, "lane_change", f"{e.lane+1} {lane+1}")
                     e.lane = lane
                 e.last_fix = now
-            crossing = nav.transition(t) if boundary else nav.position(t)
+            crossing = self.follow(d, nav, t, boundary)
+            if self.test and nav.assist and not self.test.assist:
+                self.test.assist = dict(slot=nav.assist.slot, limit_mm_s=d.curve_limit, wheels_cm=t.wheels)
         except ValueError as exc:
             self.c.stop_all(f"P{p.number} · {exc}")
             return
         if not crossing:
             return
-        if self.test and (d.test_written != self.test.target or not self.test.speeds):
+        if self.test and ((not crossing.assisted and d.test_written != self.test.target) or not self.test.speeds):
             self.c.stop_all("No position evidence after the speed command. Check the link.")
             return
-        if self.test and crossing.mixed_lane:
+        if self.test and (crossing.mixed_lane or crossing.assisted):
             repeats = self.test.data["repeats"]
             if repeats and repeats[-1]["target_mm_s"] == self.test.target:
-                self.c.stop_all("Lane unstable on the repeat lap. Check the track.")
+                self.c.stop_all("Curve assist needed on the repeat lap. Use the last verified speed."
+                                if crossing.assisted else "Lane unstable on the repeat lap. Check the track.")
                 return
             row = self.test.sample(now)
             repeats.append(row)
             self.c.trace(d.vehicle.tag, "speed_repeat", json.dumps(row))
             self.last_line[p.number] = crossing.at
-            # Keep the same command active and discard the mixed lap's samples.
+            # Only an unassisted, stable lap can qualify this speed.
             self.test.advance(now, repeat=True)
             return
         e.laps += 1
@@ -301,6 +304,8 @@ class Calibration(Race):
 
     def _check_time(self, p, now):
         entry = self.entries[p.number]
+        if entry.course.assist and now > entry.course.assist.deadline:
+            raise ValueError("Curve assist timed out. Check the track and reader.")
         if entry.course.departure_deadline is not None and now > entry.course.departure_deadline:
             raise ValueError("Missed the departure code. Stage before the stripe.")
         if entry.course.confirmation_expired(now):
@@ -375,7 +380,13 @@ class Calibration(Race):
                         "Space, Options or L2 stops the test.")
             if self.phase == "Sampling" and self.test:
                 repeats = self.test.data["repeats"]
-                label = "Repeat after drift" if repeats and repeats[-1]["target_mm_s"] == self.test.target else "Target"
+                if self.test.assist:
+                    cap = self.test.drive.curve_limit
+                    state = f"Curve assist at {cap} mm/s" if cap else "Curve assist cleared"
+                    return f"{state}   ·   Repeat {self.test.target} mm/s for a clean lap   ·   Options or L2 to stop"
+                label = "Target"
+                if repeats and repeats[-1]["target_mm_s"] == self.test.target:
+                    label = "Repeat after assist" if "curve_assist" in repeats[-1] else "Repeat after drift"
                 return (f"{label} {self.test.target} mm/s    ·    {len(self.test.rows)} verified laps    ·    "
                         "Space, Options or L2 to stop")
             if self.phase == "Complete":

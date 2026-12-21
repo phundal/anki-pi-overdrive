@@ -33,7 +33,9 @@ class Replay:
     curve_samples: list = field(default_factory=list)
 
     def stop(self):
-        if self.run and self.run.needs_stripe:
+        if self.run and self.run.assist:
+            self.reviews.append(f"{self.run.last_exit:.3f}s · stopped before curve assist confirmation")
+        elif self.run and self.run.needs_stripe:
             self.reviews.append(f"{self.run.stripe_time:.3f}s · stopped before optical 33 confirmation")
         elif self.run and self.run.fast and self.run.fast.provisional_curve:
             self.reviews.append(f"{self.run.last_exit:.3f}s · stopped before verifying a marginal curve")
@@ -75,6 +77,11 @@ class Replay:
         if event == "curve_seed":
             samples = json.loads(value)
             self.curve_samples = samples if isinstance(samples, list) else []
+            return
+        if event == "curve_assist" and self.trials and self.trials[-1].samples:
+            # Only mark actual interventions, never a candidate found when
+            # replaying an older session with the newer detector.
+            self.trials[-1].samples[-1]["curve_assist"] = 1
             return
         if event == "trial":
             laps, speed, *ceiling = map(int, value.split())
@@ -125,7 +132,7 @@ class Replay:
                 else:
                     self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
                                          park=self.phase == "Formation", curve_samples=self.curve_samples,
-                                         progressive=bool(self.trials[-1].ceiling),
+                                         progressive=bool(self.trials[-1].ceiling), assist=True,
                                          high_speed=bool(self.trials[-1].ceiling) or self.phase in ("Countdown", "Racing"))
             self.curve_samples = []
             return
@@ -164,6 +171,9 @@ class Replay:
                     if sample["slot"] in self.run.fast.speed_curves:
                         sample["curve_mm_s"] = self.run.fast.speed_curves[sample["slot"]]
                 if cross:
+                    if trial.ceiling and cross.assisted:
+                        trial.assisted_lines.append(cross.at)
+                        continue
                     if trial.ceiling and cross.mixed_lane:
                         trial.mixed_lines.append(cross.at)
                         continue

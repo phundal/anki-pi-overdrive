@@ -11,6 +11,7 @@ from overdrive.console import Console
 from overdrive.drive import CRAWL_SPEED, Drive
 from overdrive.session import Recorder, summarize
 from overdrive.simulator import fleet
+from overdrive.track import CurveAssist
 from tests import confirm_map
 from tests.test_drive import until
 
@@ -93,6 +94,25 @@ class TurboTests(unittest.TestCase):
         d.formation_speed(300)
         d.start_turbo()
         self.assertEqual((d.target, d.turbo_until), (300, 0))
+
+    def test_curve_assist_cancels_queued_lane_and_boost_until_confirmed(self):
+        d = self.manual()
+        d.sample(1, 0, 10)
+        d.start_turbo()
+        self.assertEqual(d.target, 800)
+        d.request = 1
+        d.curve_assist(CurveAssist(1, 1, -22.5, 11.25))
+        self.assertEqual((d.target, d.turbo_until, d.request), (550, 0, 0))
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until), (550, 0))
+        d.curve_assist(None)
+        d.sample(1, 0, 10)
+        self.assertEqual((d.target, d.turbo_until), (650, 0))
+        d.start_turbo()
+        self.assertEqual(d.target, 800)
+        d.curve_assist(CurveAssist(1, 1, -22.5, 11.25))
+        d.stop()
+        self.assertEqual((d.curve_limit, d.curve_resume, d.target), (0, 0, 0))
 
     def test_square_still_opens_and_cancels_scan_setup(self):
         c = Console(True, race=True)

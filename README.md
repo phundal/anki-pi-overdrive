@@ -54,6 +54,12 @@ The acceleration request scales with the selected limit. L2 braking strength sta
 
 After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 
+### Curve assist
+
+In **Race** and **Free drive**, complete a clean lap to establish how the car handles the mapped bends. If the wheels travel unusually different distances but their average still fits a known bend, Trackside can briefly lower that car's speed limit by about 15%. The player card shows **Curve assist**. You can lift or brake at any time. Assist cancels turbo and suppresses lane changes until two fresh track readings confirm the car's lane. The next R2 reading then controls the full speed range again.
+
+Wheel readings describe a bend the car has just left. The car handles steering. Trackside cannot prevent every slide or guarantee a recovery. Stop if a car leaves the track. Progressive calibration uses [a separate repeat rule](docs/CALIBRATION.md#progressive-speed-test) to keep assisted laps out of speed records.
+
 ### Turbo for overtaking
 
 While driving in **Race** or **Free drive**, hold **R2** and tap **□**. Full R2 requests **800 mm/s** for **2 seconds** by default. Partial throttle gives a smaller boost. In keyboard practice, hold **Up** and tap **B**. Each driver gets an independent countdown on their player card. The D-pad still changes lanes.

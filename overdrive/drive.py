@@ -17,6 +17,7 @@ INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
 ACQUIRE_TIMEOUT = 0.6
 CRAWL_SPEED = 180
+CURVE_FRACTION = .85
 RECOVERY_AFTER = 1.5
 RECOVERY_GRACE = 0.5
 LANE_AGE = 0.8
@@ -62,6 +63,7 @@ class Drive:
         self.first_fix_grace = 0.0
         self.progress_fix = None
         self.recovering = False
+        self.curve_limit = self.curve_resume = self.curve_until = 0
 
     def _report(self, kind, value):
         if self.trace:
@@ -164,6 +166,9 @@ class Drive:
     def check_position(self, now):
         if not self.armed or not (self.target or self.recovering):
             return
+        if self.curve_limit and now > self.curve_until:
+            self.fault("Curve assist timed out. Check the track and reader.")
+            return
         t = self.telemetry
         fix = t.last_position if t.last_position >= self.started else 0
         if self.position_expired(now, fix):
@@ -245,7 +250,7 @@ class Drive:
         now = monotonic()
         if (not self.armed or self.automatic or self.lost or self.closing or not self.ready
                 or self.need_stop or self.telemetry.charging or now - self.last_input > INPUT_TIMEOUT
-                or self.recovering or self.acquire_deadline is not None or self.turbo_until):
+                or self.curve_limit or self.recovering or self.acquire_deadline is not None or self.turbo_until):
             return ""
         if not self.turbo_seconds:
             return "Turbo is off. Set its duration on Home."
@@ -269,7 +274,42 @@ class Drive:
             self._end_turbo("expired")
         demand = max(0.0, min(1.0, (self.throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
         target = 0 if self.brake > DEAD_ZONE else 10 * round(self.effective_limit * demand / 10)
-        self._target(target, now)
+        self._target(min(target, self.curve_limit) if self.curve_limit else target, now)
+
+    def curve_assist(self, correction):
+        """Trim throttle only. The car retains steering and the driver retains the brake."""
+        now = monotonic()
+        if (not self.armed or self.closing or self.lost or self.need_stop or not self.ready
+                or self.automatic != self.testing or self.telemetry.charging
+                or now - self.last_input > INPUT_TIMEOUT):
+            raise ValueError("Curve assist interrupted. Check the vehicle and controller.")
+        if correction:
+            if self.curve_limit or self.recovering or self.acquire_deadline:
+                raise ValueError("Conflicting maneuvers during curve assist.")
+            if self.testing and (self.test_written != self.target or self.telemetry.battery_low):
+                raise ValueError("Unconfirmed speed step before curve assist.")
+            self._end_turbo("curve assist")
+            self.request = 0
+            self.curve_until = correction.deadline
+            if self.testing:
+                self.curve_resume = self.target
+                step = wire.TEST_SPEEDS.step
+                self.curve_limit = max(wire.TEST_SPEEDS.start, step * round(self.target * CURVE_FRACTION / step))
+                self._target(self.curve_limit, now)
+            else:
+                self.curve_limit = 10 * round(self.speed_limit * CURVE_FRACTION / 10)
+                self._manual_target(now)
+            self._report("curve_assist", f"slot {correction.slot} · cap {self.curve_limit} mm/s")
+        elif self.curve_limit:
+            if now > self.curve_until:
+                raise ValueError("Curve assist timed out. Check the track and reader.")
+            if self.testing:
+                if self.test_written != self.curve_limit or self.telemetry.battery_low:
+                    raise ValueError("Curve speed change was not confirmed.")
+                self._target(self.curve_resume, now)
+            # Manual drivers regain the full range on their next trigger sample.
+            self.curve_limit = self.curve_resume = self.curve_until = 0
+            self._report("curve_clear", "Two matching optical readings")
 
     def _target(self, target, now):
         if target and not self.target and not self.recovering:
@@ -336,7 +376,8 @@ class Drive:
             return "Drive forward before changing lanes."
         if direction not in (-1, 1):
             return "Invalid direction."
-        if self.recovering or self.acquire_deadline is not None or self.telemetry.last_position <= self.last_lane:
+        if (self.curve_limit or self.recovering or self.acquire_deadline is not None
+                or self.telemetry.last_position <= self.last_lane):
             return "Wait for a fresh lane reading."
         if monotonic() - self.last_lane < 0.45 or self.request:
             return "Wait for the lane change to finish."
@@ -346,6 +387,7 @@ class Drive:
 
     def stop(self):
         self._end_turbo("stopped")
+        self.curve_limit = self.curve_resume = self.curve_until = 0
         if self.armed:
             self._report("armed", "no")
         self.armed = False
@@ -382,7 +424,7 @@ class Drive:
         # The vehicle's internal estimate may still say 'center'. Rebase from
         # the most recent optical code before sending an absolute destination.
         await self._send(wire.offset(pos.optical))
-        if self.armed and self.target and not self.closing:
+        if self.armed and self.target and not self.closing and not self.curve_limit:
             await self._send(wire.lane_change(lane))
             pos.lateral.request(lane, monotonic())
             self.last_lane = now

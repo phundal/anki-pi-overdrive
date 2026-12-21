@@ -376,6 +376,9 @@ class Display:
                 detail = console.race.status(player)
             elif d and d.armed:
                 detail = f"{d.target} mm/s target"
+            if d and d.curve_limit:
+                detail = f"Curve assist · {d.target} mm/s"
+                hue = AMBER
             text(s, detail, x+16, 610, 16, hue, limit=163)
 
     def draw(self, c):

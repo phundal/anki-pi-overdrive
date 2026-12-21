@@ -10,7 +10,7 @@ from overdrive.race import Entry
 from overdrive.replay import Replay
 from overdrive.track import Navigator
 from tests import confirm_map
-from tests.test_mapping import make_map, run
+from tests.test_mapping import SIX, make_map, run
 from tests.test_race import boundary, code
 
 
@@ -43,6 +43,66 @@ class RecoveryTests(unittest.TestCase):
 
     def send(self, data):
         self.d._notification(None, data)
+
+    def test_manual_curve_assist_limits_only_throttle_then_returns_control(self):
+        for race in (True, False):
+            with self.subTest(race=race):
+                rows = []
+                c = Console(race=race, speed_limit=800, trace=lambda *row: rows.append(row))
+                confirm_map(c)
+                p = c.attach("DS4")
+                d = p.drive = Drive(Vehicle("car", 8, None), c.stop_all, c.trace, speed_limit=800)
+                d.ready = True
+                p.sample(0, 0, self.now)
+                self.assertFalse(d.arm())
+                if race:
+                    c.race.entries[1] = Entry(c.race.driving_course(d))
+                    c.race.change("Racing", "Go")
+                d.on_position = lambda t: c.mapper.position(p, t)
+                d.on_transition = lambda t: c.mapper.transition(p, t)
+                def feed(packet, dt=.2):
+                    self.now += dt
+                    p.sample(1, 0, self.now)
+                    d._notification(None, packet)
+                for piece in SIX:
+                    feed(code(piece, speed=800) + boundary(piece))
+                feed(code(33, speed=800) + boundary(33))
+                feed(code(17, speed=800), .26)
+                feed(wire.packet(0x29, bytes(14) + bytes((35, 49))), .265)
+                self.assertEqual((d.target, d.curve_limit, d.request), (680, 680, 0))
+                self.assertTrue(d.steer(1))
+                self.assertFalse(d.request)
+                p.sample(.3, 0, self.now)
+                self.assertLess(d.target, 300)
+                p.sample(1, 1, self.now)
+                self.assertEqual(d.target, 0)
+                p.sample(1, 0, self.now)
+                self.assertEqual(d.target, 680)
+                fix = bytearray(code(18, speed=690))
+                feed(fix)
+                self.assertEqual(d.target, 680)
+                fix[2] += 1
+                feed(fix)
+                p.sample(.0, .0, self.now)
+                self.assertEqual((d.curve_limit, d.target), (0, 0))
+                p.sample(1, 0, self.now)
+                self.assertEqual(d.target, 800)
+                self.assertEqual([kind for _,kind,_ in rows if kind.startswith("curve_")],
+                                 ["curve_assist", "curve_clear"])
+                feed(boundary(18))
+                second = bytearray(code(40, speed=650))
+                second[2] += 1
+                feed(code(40, speed=650))
+                feed(second + boundary(40))
+                for piece in SIX[4:]:
+                    feed(code(piece, speed=650) + boundary(piece))
+                feed(code(33, speed=650))
+                self.assertTrue(d.armed, c.message)
+                if race:
+                    self.assertEqual(c.race.entries[1].laps, 2)
+                else:
+                    self.assertFalse(c.mapper.entries)
+                c.stop_all()
 
     def quick(self):
         self.send(bytes.fromhex("053f01000000"))

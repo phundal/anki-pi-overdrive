@@ -78,6 +78,17 @@ Progressive calibration also checks two restart patterns before the first optica
 
 The dashboard interpolates within one section and grays out stale fixes. Projection and elapsed time never add laps. Pending evidence on another driver's final lap blocks an automatic winner. The number of confirmed circuits in a replay can include free driving. A verified scan supplies one shared map. The local snapshot includes each code, geometry and orientation. Each subsequent session records its starting map for independent replay after future rescans. Reconnects and disarms start new runs with no carried progress.
 
+### Curve assist
+
+Skull's first bend at a 1,300 mm/s target produced 53/35 cm. The 44 cm mean fit its earlier laps. Optical speed was 1,316 mm/s and wheel travel over 390 ms implied 1,129 mm/s. Those readings failed the full-speed check. Trackside can now make a single throttle correction per lap when the underlying path is still credible. The limits below are initial tuning values from the logs and simulator.
+
+* Require a reference lap in this run, the mapped turn direction, a settled lane, no pending lane request and a fix within 1.1 seconds. The wheel difference must grow by at least 4 cm over the median for that vehicle, firmware, lane and slot. Mean travel must match both the adjusted reference and historical median within 2.5 cm. Each wheel must be within 8 cm of the adjusted reference.
+* A split of 13–22 cm can prompt manual assistance. Progressive tests retain full speed for already accepted exits and only consider assistance for splits of 14–22 cm. Above 18 cm require at least four samples, at least 1,100 mm/s optical speed and a reference mean within 1 cm. An unread turn requires two samples and a preceding straight with all three codes.
+* The three speeds must agree within 20% of the lowest, with at most 85 ms difference between reported and expected traversal times. The minimum is 550 mm/s for a directly observed turn and 680 mm/s otherwise.
+* Reduce the limit to about 85%, rounded to the normal command steps. Require two forward optical fixes in the same lane within one printed row of the original offset. The deadline is the earlier of 1.25 seconds after the suspect exit and two seconds from the preceding fix. At most one additional unread, matching curve is allowed. The lap still needs optical 34 and 33. Below 700 mm/s require every section to have been read.
+
+The 120 ms boundary filter accepts a closely spaced departure at 110–120 ms only with a confirmed approach, an intervening optical 33, at least 1,100 mm/s reported speed and a 20–24 cm mean with at most 2 cm wheel difference. Skull recorded 119.958 ms and 22/22 cm. This departure never adds another lap.
+
 ### Brief gaps in position reports
 
 The [Anki SDK](https://github.com/anki/drive-sdk/blob/master/include/ankidrive/protocol.h) distinguishes a localization update from an explicit vehicle delocalization. The [Overdrive decoder](https://github.com/Leicas/overdrive-arena/blob/main/anki/protocol.py) also identifies the on-track, charger and low-battery fields in a status report. A repeated parked status before the first fix can occur as the battery flags change. Manual throttle is capped at 180 mm/s during that wait. An explicit 0x2B or an on-track to off-track transition still requests an immediate stop.

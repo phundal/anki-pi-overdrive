@@ -44,6 +44,20 @@ class FastTrackingTests(unittest.TestCase):
         self.assertEqual(lap.evidence, "mapped wheels + stripe")
         self.assertFalse(nav.needs_stripe)
 
+    def test_fast_departure_at_119_ms_needs_a_stripe_between_both_exits(self):
+        def departure(speed=1181, gap=.119958, identified=True, pair=(22, 22)):
+            nav = Navigator(make_map(), staged=True, high_speed=True)
+            frames = list(sequence(SIX))
+            if identified:
+                frames.append((6.6604, code(33, speed=speed)))
+            laps = run(nav, frames + [(6.6+gap, wheels(*pair))])
+            return nav, laps
+        nav, laps = departure()
+        self.assertEqual((nav.index, len(laps)), (1, 1))
+        for change in (dict(speed=900), dict(gap=.09), dict(identified=False), dict(pair=(20, 24))):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Overlapping"):
+                departure(**change)
+
     def test_skewed_approach_with_full_optical_coverage(self):
         nav = self.trained()
         packets = fast_lap(approach=(38, 33))
@@ -154,14 +168,14 @@ class FastTrackingTests(unittest.TestCase):
                 approach(codes, elapsed)
 
     def fast_right(self, *, optical=1199, turn=(57, 39), elapsed=.388482,
-                   history=3, age=.06, reply=None, lane=1, codes=3):
+                   history=3, age=.06, reply=None, lane=1, codes=3, assist=False, baseline=(52, 43)):
         # Big Bang's first bend after the three codes on straight 36.
         route = (33, 36, 18, 18, 39, 40, 17, 20, 34)
         circuit = Circuit(tuple(Section(s.piece, "R" if s.kind == "L" else s.kind)
                                 for s in make_map(route).sections))
-        nav = Navigator(circuit, staged=True, high_speed=True,
-                        curve_samples=[[2, 2, 52, 43]] * (history-1))
-        initial = [(at, wheels(52, 43) if frame == boundary(18) else frame)
+        nav = Navigator(circuit, staged=True, high_speed=True, assist=assist, progressive=assist,
+                        curve_samples=[[2, 2, *baseline]] * (history-1))
+        initial = [(at, wheels(*baseline) if frame == boundary(18) else frame)
                    for at, frame in sequence(route)]
         run(nav, initial + [(9., code(33, speed=optical))])
         frames = [(9.06, boundary(33))]
@@ -175,6 +189,36 @@ class FastTrackingTests(unittest.TestCase):
         frames.append((9.44+age+elapsed, wheels(*turn)))
         self.assertEqual(run(nav, frames), [])
         return nav
+
+    def skull(self, **changes):
+        # 1,300 mm/s step. Optical 1,316 mm/s, 44 cm over 390 ms.
+        settings = dict(assist=True, optical=1316, history=6, baseline=(49, 39),
+                        turn=(53, 35), elapsed=.38959)
+        return self.fast_right(**(settings | changes))
+
+    def test_skull_trim_survives_one_matching_blind_turn(self):
+        nav = self.skull()
+        self.assertEqual(nav.assist.slot, 2)
+        before = nav.fast.curves.snapshot()
+        self.assertEqual(nav.fast.speed_curves, {2:1129})
+        next_code = bytearray(code(39, speed=1100))
+        next_code[2] += 1
+        run(nav, [(10.26, wheels(49, 39)), (10.4, code(39, speed=1100))])
+        self.assertIsNotNone(nav.assist)
+        run(nav, [(10.54, next_code)])
+        self.assertIsNone(nav.assist)
+        self.assertTrue(nav.fast.assisted)
+        self.assertEqual(nav.fast.curves.snapshot(), before)
+        self.assertIsNone(self.skull(elapsed=.34).assist, "good timing needs no throttle change")
+
+    def test_skull_assist_rejects_uncorroborated_motion(self):
+        for change in (dict(history=1), dict(codes=2), dict(lane=2), dict(elapsed=.5),
+                       dict(age=.9), dict(turn=(35, 53)), dict(turn=(58, 40))):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Ambiguous"):
+                self.skull(**change)
+        for pair in ((60, 50), (39, 49), (53, 35)):
+            with self.subTest(pair=pair), self.assertRaises(ValueError):
+                run(self.skull(), [(10.26, wheels(*pair))])
 
     def test_1200_curve_needs_a_matched_lap_and_stripe_before_scoring(self):
         nav = self.fast_right()
