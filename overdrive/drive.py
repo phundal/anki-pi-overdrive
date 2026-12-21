@@ -56,6 +56,8 @@ class Drive:
         self.on_transition = None
         self.on_position_timeout = None
         self.automatic = False
+        self.testing = False
+        self.test_written = 0
         self.acquire_deadline = None
         self.first_fix_grace = 0.0
         self.progress_fix = None
@@ -85,10 +87,12 @@ class Drive:
                 self._report("recovered", "track acquired after parked status")
             if self.armed and t.charging:
                 self.fault(f"{self.vehicle.name} is on the charger")
+            elif self.testing and t.battery_low:
+                self.fault("Speed test stopped. Low battery reported.")
             elif self.armed and (op == 0x2B or (op == 0x3F and len(body) >= 4)) and not t.on_track:
                 # A battery flag can change while the same parked status is
                 # repeated. Never ignore a true -> false transition or 0x2b.
-                if (self.target and op == 0x3F and was_on_track is False
+                if (not self.testing and self.target and op == 0x3F and was_on_track is False
                         and self.started and self.started <= now < self.started + ACQUIRE_TIMEOUT
                         and t.last_position < self.started):
                     if self.acquire_deadline is None:
@@ -307,12 +311,24 @@ class Drive:
 
     def formation_speed(self, speed: int):
         # Zero holds the car while Quick Lineup waits for a fresh stripe report.
-        if not self.armed or not 0 <= speed <= 300:
+        if not self.armed or self.testing or not 0 <= speed <= 300:
             raise ValueError("Formation needs an armed vehicle and a low speed.")
         self._end_turbo("automatic")
         self.automatic = True
         self.label = "Moving to grid" if speed else "Checking position"
         self._target(speed, monotonic())
+
+    def speed_test_step(self, target: int):
+        expected = self.target + wire.TEST_SPEEDS.step if self.testing else wire.TEST_SPEEDS.start
+        if (not self.armed or self.closing or self.lost or self.need_stop or not self.ready
+                or self.telemetry.battery_low or self.telemetry.charging
+                or (self.testing and self.test_written != self.target)
+                or (not self.testing and (self.automatic or self.target))
+                or target not in wire.TEST_SPEEDS or target != expected):
+            raise ValueError("Speed test interrupted. Check vehicle and power.")
+        self.automatic = self.testing = True
+        self.label = "Speed test"
+        self._target(target, monotonic())
 
     def steer(self, direction: int) -> str:
         if self.automatic or not self.armed or not self.target:
@@ -333,6 +349,8 @@ class Drive:
             self._report("armed", "no")
         self.armed = False
         self.automatic = False
+        self.testing = False
+        self.test_written = 0
         self.acquire_deadline = None
         self.started = self.first_fix_grace = 0.0
         self.progress_fix = None
@@ -392,11 +410,15 @@ class Drive:
                     self._manual_target(now)
                 # Preserve the original 2/3 second ramp to full R2 at every limit.
                 acceleration = wire.AUTO_ACCEL if self.automatic else self.effective_limit * 3 // 2
-                cmd = wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration)
+                step = self.target if self.testing else 0
+                cmd = (wire.test_speed(step) if step else
+                       wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration))
                 turbo = bool(self.turbo_until)
                 if cmd != sent and (not self.target or (sent_turbo and not turbo) or now - last_send >= 0.045):
                     await self._send(cmd)
                     sent, last_send, sent_turbo = cmd, now, turbo
+                    if step and self.testing:
+                        self.test_written = step
                 if self.request and self.armed:
                     await self._steer(now)
             if self.need_stop or self.closing:

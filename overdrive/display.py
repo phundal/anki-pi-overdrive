@@ -437,7 +437,13 @@ class Display:
             hint = ("Select with Up / Down and press Enter to connect." if p.pad == "Keyboard"
                     else "Choose a vehicle with Up / Down and press Cross to connect.")
         if c.calibrate and not warn and c.race.phase == "Lobby" and not c.scanner:
-            if not c.cars:
+            if c.race.progressive and c.race.profiles.error:
+                hint, warn = c.race.profiles.error, True
+            elif c.race.progressive and len(c.race.drivers) > 1:
+                hint = "Release all but one vehicle to run the progressive speed test."
+            elif c.race.progressive and c.race.drivers and not d:
+                hint = "Select the connected player's card to review the test, or release its vehicle to switch."
+            elif not c.cars:
                 hint = "Choose your settings, then click Find cars to discover nearby vehicles."
             elif not d:
                 hint = f"Choose a car from the garage and click Connect P{p.number}."
@@ -475,7 +481,9 @@ class Display:
         if c.calibrate:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else
-                        "1–4  Slot     Tab / L1  Setting     Left / Right  Adjust     C  Review     T  Map     Enter  Confirm")
+                        "P / R3  Test type     Left / Right  Ceiling     C / R1  Review     Enter / Cross  Confirm"
+                        if c.race.progressive else
+                        "P / R3  Test type     1–4  Slot     Tab / L1  Setting     Left / Right  Adjust     C  Review     Enter  Confirm")
         prompt(s, controls, 34, 751, 18, MUTED, limit=1030)
         text(s, "Esc / Share   Home", 1246, 751, 18, MUTED, right=True)
         return s

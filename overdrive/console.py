@@ -59,6 +59,7 @@ class Console:
         self.scan_complete = False
         self.check_view = False
         self.check = None
+        self.store = TrackStore(storage, demo) if storage is not None else None
         self.race = Race(self, laps, quick=quick) if race else None
         if calibrate:
             self.race = Calibration(self, laps, speed)
@@ -71,7 +72,6 @@ class Console:
         # Free drive uses the same scout and scan watchdogs, without race rules
         # once the driver has confirmed the map.
         self.mapper = self.race or Race(self)
-        self.store = TrackStore(storage, demo) if storage is not None else None
         self.new_scan = False
         self.pending_map = None
         if self.store:
@@ -279,6 +279,9 @@ class Console:
         if self.mapper.phase != "Lobby":
             self.tell("Wait until the lobby to select another vehicle.", True)
             return
+        if self.calibrate and self.race.progressive and self.race.drivers and not self.track_step:
+            self.tell("Release the connected vehicle before choosing another for the speed test.", True)
+            return
         if not self.cars:
             self.scan()
             return
@@ -339,9 +342,9 @@ class Console:
             self.review_track()
         elif action == "confirm" and self.track_step == "review" and self.mapper.phase == "Lobby":
             self.accept_track()
-        elif self.track_step and action in ("left", "right", "field", "defaults", "prepare", "lineup"):
+        elif self.track_step and action in ("left", "right", "field", "defaults", "prepare", "lineup", "test_mode"):
             return
-        elif self.calibrate and action in ("left", "right", "field", "defaults"):
+        elif self.calibrate and action in ("left", "right", "field", "defaults", "test_mode"):
             self.race.settings(action)
         elif action == "back" and self.calibrate:
             self.race.back()
@@ -386,6 +389,8 @@ class Console:
                 p.drive = p.task = None
         self.mapper.poll()
         self.save_track()
+        if self.calibrate and self.stopped:
+            self.race.profiles.save()
 
     async def shutdown(self):
         if self.checking or self.mapper.phase in ("Scanning", "Sampling"):
@@ -403,3 +408,5 @@ class Console:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self.save_track()
+        if self.calibrate:
+            self.race.profiles.save()

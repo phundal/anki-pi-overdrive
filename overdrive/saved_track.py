@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .track import BUMPER_SETTINGS, Circuit, Section
+from .protocol import TEST_SPEEDS
 
 
 def encode(circuit, source):
@@ -57,6 +58,36 @@ class TrackStore:
 
     def save_bumpers(self, values):
         self._write(self.path.with_name(f"{self.source}-bumpers.json"), json.dumps(values))
+
+    @property
+    def profiles_path(self):
+        return self.path.with_name(f"{self.source}-performance.json")
+
+    def load_profiles(self):
+        try:
+            obj = json.loads(self.profiles_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        if (not isinstance(obj, dict) or obj.get("version") != 1 or obj.get("source") != self.source
+                or not isinstance(obj.get("vehicles"), dict)):
+            raise ValueError("Invalid performance profiles.")
+        for runs in obj["vehicles"].values():
+            if not isinstance(runs, list):
+                raise ValueError("Invalid vehicle history.")
+            for run in runs:
+                if (not isinstance(run, dict) or not isinstance(run.get("layout"), list)
+                        or not isinstance(run.get("laps"), list) or not isinstance(run.get("result"), str)):
+                    raise ValueError("Invalid speed test.")
+                for row in run["laps"]:
+                    if (not isinstance(row, dict) or row.get("target_mm_s") not in TEST_SPEEDS
+                            or type(row.get("fixes")) is not int
+                            or not isinstance(row.get("median_mm_s"), (float, int))):
+                        raise ValueError("Invalid speed result.")
+        return obj["vehicles"]
+
+    def save_profiles(self, vehicles):
+        data = dict(version=1, source=self.source, vehicles=vehicles)
+        self._write(self.profiles_path, json.dumps(data, indent=2))
 
     @staticmethod
     def _write(path, data):

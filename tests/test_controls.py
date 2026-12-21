@@ -202,6 +202,60 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             font.cache_clear()
             pg.quit()
 
+    async def test_progressive_setup_and_profile_after_reopening(self):
+        pg.display.init()
+        pg.font.init()
+        pg.display.set_mode(SIZE)
+        folder = self.enterContext(TemporaryDirectory())
+        c = Console(True, lambda *event: None, calibrate=True, storage=folder)
+        confirm_map(c)
+        controls, view = Inputs(c), Display()
+
+        def click(action):
+            view.draw(c)
+            rect = next(r for r, name in view.buttons if name == action)
+            for kind in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP):
+                controls.pointer(pg.event.Event(kind, pos=rect.center, button=1), view, view.canvas.get_rect())
+
+        try:
+            click("test_mode")
+            self.assertTrue(c.race.progressive)
+            click(("ceiling", 1500))
+            self.assertEqual(c.race.planned_laps, 18)
+            controls.event(pg.event.Event(pg.KEYDOWN, key=pg.K_LEFT))
+            self.assertEqual(c.race.ceiling, 1200)
+            click(("select", 5))
+            click("connect")
+            p = c.focus
+            async with asyncio.timeout(2):
+                while not p.drive.ready:
+                    await asyncio.sleep(.01)
+            controls.sample()
+            click("prepare")
+            self.assertFalse(p.drive.armed)
+            click("start_run")
+            self.assertTrue(p.drive.testing)
+            self.assertEqual(p.drive.target, 650)
+            view.draw(c)
+            controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            self.assertFalse(p.drive.armed)
+            view.draw(c)
+            await c.shutdown()
+            reopened = Console(True, calibrate=True, storage=folder)
+            confirm_map(reopened)
+            reopened.command(reopened.focus, "test_mode")
+            reopened.focus.cursor = 5
+            view.draw(reopened)
+            history = reopened.race.profiles.on_track(reopened.cars[5], reopened.mapper.track)
+            self.assertEqual(len(history), 1)
+            self.assertIn("Window inactive", history[0]["result"])
+            self.assertEqual(history[0]["laps"], [])
+        finally:
+            await c.shutdown()
+            controls.close()
+            font.cache_clear()
+            pg.quit()
+
     def test_settings_keys_and_controller_bounds(self):
         pg.display.init()
         pg.display.set_mode(SIZE)

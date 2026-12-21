@@ -200,8 +200,8 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--drive", action="store_true", help="open free drive directly")
     modes.add_argument("--race", action="store_true", help="open the race lobby with Quick Lineup")
-    modes.add_argument("--calibrate", action="store_true", help="supervised fixed-speed runs with observer marks")
-    parser.add_argument("--speed", type=int, help="calibration speed in mm/s (200–300, default 300)")
+    modes.add_argument("--calibrate", action="store_true", help="open fixed-speed and progressive calibration")
+    parser.add_argument("--speed", type=int, help="fixed-speed calibration in mm/s (200–300, default 300)")
     parser.add_argument("--laps", type=int, default=DEFAULT_LAPS, help="race or calibration lap target (default 5)")
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")
     parser.add_argument("--log", type=Path, help="new session CSV path (default: logs/)")
@@ -216,7 +216,7 @@ def main():
     if args.speed is not None and not args.calibrate:
         parser.error("--speed applies to --calibrate only.")
     if args.calibrate and (args.laps > MAX_LAPS or args.speed is not None and not MIN_SPEED <= args.speed <= MAX_SPEED):
-        parser.error("Use 1–20 laps and 200–300 mm/s to calibrate.")
+        parser.error("Use 1–20 laps at 200–300 mm/s for fixed speed. Select Progressive in Calibration for speed tests.")
     if args.laps < 1:
         parser.error("Choose at least one scored lap.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")

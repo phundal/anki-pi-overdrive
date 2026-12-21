@@ -1,0 +1,248 @@
+"""Progressive speed tests use synthetic track reports and a loopback vehicle only."""
+import csv
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
+import unittest
+from unittest.mock import patch
+
+from overdrive import protocol as wire
+from overdrive.analysis import write_analysis
+from overdrive.console import Console
+from overdrive.discovery import Vehicle
+from overdrive.drive import Drive
+from overdrive.performance import Profiles, near_target
+from overdrive.saved_track import TrackStore
+from tests import confirm_map
+from tests.test_calibration import Log
+from tests.test_drive import until
+from tests.test_mapping import SIX, EIGHT, make_map
+from tests.test_race import boundary, code
+
+
+class SpeedTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 1.
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        for module in ("drive", "race", "calibration"):
+            self.enterContext(patch(f"overdrive.{module}.monotonic", lambda: self.now))
+        self.log = Log(lambda: self.now)
+        self.log("", "mode", "hardware")
+        self.track = make_map()
+        TrackStore(self.root, False).save(self.track)
+        self.c = Console(trace=self.log, calibrate=True, storage=self.root)
+        self.r = self.c.race
+        self.p = self.c.focus
+        self.d = self.connect(self.p, "car-000111")
+
+    def connect(self, p, key):
+        p.drive = d = Drive(Vehicle(key, 8, None), self.c.stop_all, self.log)
+        d.ready = True
+        d.telemetry.firmware = 11866
+        d.on_position = lambda t: self.r.position(p, t)
+        d.on_transition = lambda t: self.r.transition(p, t)
+        self.log(d.vehicle.tag, "claim", f"P{p.number} Ground Shock")
+        p.sample(0, 0, self.now)
+        return d
+
+    def start(self, ceiling=1200):
+        self.c.accept_track()
+        if not self.r.progressive:
+            self.c.command(self.p, "test_mode")
+        self.r.set_value("ceiling", ceiling)
+        self.c.command(self.p, "prepare")
+        self.assertEqual(self.r.phase, "Test setup")
+        self.assertFalse(self.d.armed)
+        self.p.sample(0, 0, self.now)
+        self.c.command(self.p, "confirm")
+        self.assertTrue(self.d.armed and self.d.automatic and self.d.testing)
+        self.assertEqual(self.d.target, 650)
+
+    def written(self):
+        self.d.test_written = self.d.target
+        self.log(self.d.vehicle.tag, "tx", wire.test_speed(self.d.target).hex())
+
+    def frame(self, packet):
+        self.now += .2
+        self.p.sample(0, 0, self.now)
+        self.d._notification(None, packet)
+        self.c.poll()
+
+    def lap(self, measured=None, *, write=True):
+        if write:
+            self.written()
+        target = self.d.target
+        measured = target if measured is None else measured
+        for piece in SIX:
+            self.frame(code(piece, speed=measured) + boundary(piece))
+            self.assertEqual(self.d.target, target)
+        self.frame(code(33, speed=measured))
+
+    def save(self):
+        self.assertFalse(self.d.armed)
+        self.assertEqual(self.d.target, 0)
+        self.d.need_stop = False
+        self.c.poll()
+        profiles = Profiles(TrackStore(self.root, False))
+        self.assertFalse(profiles.error)
+        return profiles.on_track(self.d.vehicle, self.track)[-1]
+
+    def test_all_steps_verified_and_exported_with_distinct_targets(self):
+        self.start(1500)
+        for target in wire.TEST_SPEEDS:
+            self.assertEqual(self.d.target, target)
+            self.c.command(self.p, "mark")
+            self.c.command(self.p, "square")
+            self.c.command(self.p, "right")
+            self.c.command(self.p, "test_mode")
+            self.assertEqual((self.d.target, self.d.request), (target, 0))
+            self.lap(760 if target == 1200 else target)
+        self.assertEqual(self.r.phase, "Complete")
+        self.assertFalse(self.c.store.profiles_path.exists())
+        run = self.save()
+        self.assertIsNone(run["interrupted"])
+        self.assertEqual([s["target_mm_s"] for s in run["laps"]], list(wire.TEST_SPEEDS))
+        self.assertTrue(near_target(run["laps"][3]))
+        self.assertFalse(near_target(run["laps"][11]))
+        self.assertEqual(run["laps"][11]["median_mm_s"], 760)
+        self.assertEqual(run["laps"][11]["lane"], 2)
+        self.assertEqual((self.r.laps, self.r.speed), (5, 300))
+        session = self.log.replay(self.root/"full.csv")
+        replay, = session.values()
+        self.assertIn("Live 18 · replay 18", replay.summary())
+        self.assertIn("1200 mm/s · median 760", replay.summary())
+        out = write_analysis(self.root/"exports", session, replay.summary())
+        with (out/"laps.csv").open() as f:
+            rows = [row for row in csv.DictReader(f) if row["lap"]]
+        self.assertEqual([int(row["target_mm_s"]) for row in rows], list(wire.TEST_SPEEDS))
+        self.assertEqual(float(rows[11]["median_mm_s"]), 760)
+        self.assertEqual(wire.speed(1500), wire.speed(800))
+
+    def test_loss_records_partial_separately_and_preserves_earlier_results(self):
+        self.start()
+        self.assertEqual(self.r.planned_laps, 12)
+        self.lap()
+        self.lap()
+        self.written()
+        self.frame(code(33, speed=738))
+        self.frame(wire.packet(0x2b) + code(33))
+        self.assertTrue(self.d.need_stop)
+        run = self.save()
+        self.assertIn("localization lost", run["result"])
+        self.assertEqual(len(run["laps"]), 2)
+        self.assertEqual(run["interrupted"]["target_mm_s"], 750)
+        self.assertEqual(run["interrupted"]["written_mm_s"], 750)
+        self.assertEqual(run["interrupted"]["peak_mm_s"], 738)
+        self.assertFalse(near_target(run["interrupted"]))
+        self.c.command(self.p, "confirm")
+        self.assertFalse(self.d.armed)
+        self.start()
+        self.p.sample(0, 1, self.now)
+        self.assertIn("brake", self.save()["result"])
+        profiles = Profiles(self.c.store)
+        self.assertEqual(len(profiles.on_track(self.d.vehicle, self.track)), 2)
+        self.assertFalse(profiles.on_track(self.d.vehicle, make_map(EIGHT)))
+        self.assertFalse(profiles.on_track(Vehicle("other-000111", 8, None), self.track))
+        self.assertFalse(Profiles(TrackStore(self.root, True)).runs)
+        replay, = self.log.replay(self.root/"loss.csv").values()
+        self.assertIn("Stopped at 750 mm/s target · incomplete lap", replay.summary())
+        self.assertEqual(replay.trials[0].attempt()["last_verified_target_mm_s"], 700)
+        self.assertEqual(replay.trials[0].attempt()["interrupted_target_mm_s"], 750)
+
+    def test_zero_laps_on_immediate_off_track_status(self):
+        self.frame(bytes.fromhex("053f00000000"))
+        self.start()
+        self.frame(bytes.fromhex("053f00000000"))
+        run = self.save()
+        self.assertIn("off-track status", run["result"])
+        self.assertEqual(run["laps"], [])
+        self.assertEqual(run["interrupted"]["target_mm_s"], 650)
+        self.assertIsNone(run["interrupted"]["median_mm_s"])
+
+    def test_no_promotion_without_writer_or_on_lane_change(self):
+        self.start()
+        self.lap(write=False)
+        self.assertIn("speed command", self.save()["result"])
+        self.start()
+        self.written()
+        self.frame(code(33))
+        self.frame(code(33, lane=2))
+        self.assertIn("lane", self.save()["result"])
+
+    def test_disconnect_and_deadlines_stop_motion(self):
+        self.start()
+        self.lap()
+        self.d._disconnect(None)
+        self.assertIn("disconnected", self.save()["result"])
+        self.assertFalse(self.d.testing)
+
+    def test_missing_reports_and_recording_failure(self):
+        self.start()
+        for _ in range(11):
+            self.frame(wire.packet(0x17))
+        self.assertIn("optical", self.save()["result"])
+        self.start()
+        self.log.failed = True
+        self.c.poll()
+        self.assertIn("Recording failed", self.save()["result"])
+
+    def test_setup_needs_confirmed_map_one_vehicle_and_healthy_battery(self):
+        self.c.command(self.p, "test_mode")
+        self.assertFalse(self.r.progressive)
+        self.c.accept_track()
+        self.c.command(self.p, "test_mode")
+        p2 = self.c.players[1]
+        self.connect(p2, "car-000222")
+        self.c.command(self.p, "prepare")
+        self.assertIn("exactly one", self.c.message)
+        p2.drive = None
+        self.c.command(self.p, "prepare")
+        self.d.telemetry.battery_low = True
+        self.c.command(self.p, "confirm")
+        self.assertFalse(self.d.armed)
+        self.assertIn("battery", self.c.message)
+
+    def test_preserve_unreadable_history_and_surface_write_failure(self):
+        self.c.store.profiles_path.write_text("broken")
+        self.assertTrue(Profiles(self.c.store).error)
+        self.assertEqual(self.c.store.profiles_path.read_text(), "broken")
+        self.start()
+        self.c.stop_all()
+        self.d.need_stop = False
+        with patch.object(self.c.store, "save_profiles", side_effect=OSError):
+            self.c.poll()
+        self.assertTrue(self.r.profiles.pending)
+        self.assertIn("save failed", self.r.profiles.error)
+
+
+class SpeedWriterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_wire_above_manual_limit_and_shutdown_flush(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        c = Console(True, lambda *row: None, calibrate=True, storage=root)
+        self.addAsyncCleanup(c.shutdown)
+        confirm_map(c)
+        p = c.focus
+        c.choose(p)
+        d = p.drive
+        await until(lambda: d.ready)
+        p.sample(0, 0, monotonic())
+        c.command(p, "test_mode")
+        c.command(p, "prepare")
+        c.command(p, "confirm")
+        await until(lambda: d._client.target == 650)
+        with self.assertRaises(ValueError):
+            d.speed_test_step(900)
+        with self.assertRaises(ValueError):
+            wire.test_speed(1550)
+        with self.assertRaises(ValueError):
+            wire.test_speed(775)
+        # Exercise the real writer independently of the synthetic lap tests.
+        for target in (700, 750, 800, 850):
+            p.sample(0, 0, monotonic())
+            d.speed_test_step(target)
+            await until(lambda: d._client.target == target)
+        self.assertEqual(d.test_written, 850)
+        await c.shutdown()
+        self.assertEqual(d._client.target, 0)
+        run, = Profiles(c.store).runs[d.vehicle.key]
+        self.assertIn("Session closed", run["result"])

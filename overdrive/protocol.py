@@ -17,7 +17,8 @@ MODELS = {
 TRUCKS = {15, 16, 17}
 SPEED_LIMITS = (500, 650, 800)  # Manual targets in mm/s, shared by all drivers.
 DEFAULT_LIMIT = 650
-MAX_SPEED = SPEED_LIMITS[-1]  # Application ceiling, independent of vehicle firmware.
+MAX_SPEED = SPEED_LIMITS[-1]  # Manual and turbo ceiling, independent of vehicle firmware.
+TEST_SPEEDS = range(650, 1501, 50)
 BRAKE_DECEL = 2500
 AUTO_ACCEL = 750
 LANES = (-67.5, -22.5, 22.5, 67.5)
@@ -56,6 +57,13 @@ def speed(target: int, *, brake: bool = False, acceleration: int = AUTO_ACCEL) -
     # Do not opt into variants that allow driving without localization.
     target = max(0, min(MAX_SPEED, int(target)))
     return packet(0x24, struct.pack("<hhB", target, BRAKE_DECEL if brake else acceleration, 0))
+
+
+def test_speed(target: int) -> bytes:
+    """Only the supervised speed test can request these exact steps."""
+    if target not in TEST_SPEEDS:
+        raise ValueError("Invalid speed test step.")
+    return packet(0x24, struct.pack("<hhB", target, AUTO_ACCEL, 0))
 
 
 STOP = speed(0, brake=True)

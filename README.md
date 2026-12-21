@@ -50,7 +50,7 @@ On **Home → Free drive** or **Home → Race**, choose **Top speed (mm/s)** bef
 | **650 mm/s** | **30% higher** | **Default** for driving and racing |
 | 800 mm/s | 60% higher | Try one car after checking turns and braking at 650 |
 
-The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and calibration still use at most 300 mm/s. Slow recovery still caps the target at 180 mm/s.
+The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and fixed-speed calibration use at most 300 mm/s. Slow recovery caps the target at 180 mm/s. Only the [progressive speed test](#progressive-speed-test) can request more than 800 mm/s.
 
 After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 
@@ -82,7 +82,17 @@ Choose **Free drive** and complete the track check. Click **Driver check** in th
 
 On Home, choose **Calibration**, select **Real cars** or **Simulator** and click **Open calibration**. Complete the [track check](#check-the-track) to reach Run settings. Each session has its own recording.
 
-![Calibration settings for simulated Big Bang](docs/calibration-settings.png)
+### Progressive speed test
+
+Choose **Progressive** in Run settings. Connect one vehicle and place it just before the start stripe. Select a ceiling of **800**, **1,000**, **1,200** (default) or **1,500 mm/s**. Clear the track and surrounding area. Choose **Review run**, verify the car and plan, then **Start run**. Stay at the controls and press **Space**, **Options** or **L2** if the car slides or leaves the track.
+
+Trackside starts at **650 mm/s** and adds **50 mm/s per verified lap**. It requests a stop on track loss, a lane change, a tracking or control fault, or completion of the ceiling lap. Verify the physical stop before touching the vehicle. The [performance profile](docs/CALIBRATION.md#progressive-speed-test) keeps completed laps and interrupted attempts separately. Selecting the same vehicle on this layout shows its history, including evidence for 800 and 1,200 mm/s. Race and turbo settings stay unchanged.
+
+![Progressive calibration and saved simulator results for Ground Shock](docs/progressive.png)
+
+### Fixed-speed calibration
+
+![Fixed-speed settings for a simulated vehicle](docs/calibration-settings.png)
 
 1. Set **Laps per car** (1–20) and **Speed** (200–300 mm/s). Drag the sliders or use the − and + buttons for single steps. **Restore defaults** selects five laps at 300 mm/s.
 2. Place one car before the stripe. If it is not already connected, click **Find cars**, select it in the garage and click **Connect P1**. Confirm its lights. Connecting leaves the motors disarmed.

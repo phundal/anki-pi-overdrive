@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import mean, median
 
+from .performance import near_target
 from .track import Pass, wheel_kind
 
 MATCH_SECONDS = 1.25
@@ -19,6 +20,10 @@ class Trial:
     phase: str
     target: int = 0
     speed: int = 0
+    ceiling: int = 0
+    active_target: int = 0
+    steps: list[dict] = field(default_factory=list)
+    interrupted: dict | None = None
     marks: list[float] = field(default_factory=list)
     passes: list[Pass] = field(default_factory=list)
     samples: list[dict] = field(default_factory=list)
@@ -50,6 +55,8 @@ class Trial:
         if nav.last_exit is not None and now-nav.last_exit < .12 and t.wheels == nav.last_raw:
             return None
         item, self.current = self.current, {}
+        if self.ceiling:
+            item["target_mm_s"] = self.active_target or ""
         try:
             kind = wheel_kind(t.wheels, expected=nav.expected, optical=nav.observed, paired_curve=nav.paired_curve)
         except ValueError:
@@ -80,6 +87,9 @@ class Trial:
         first = self.samples[0] if self.samples else {}
         return dict(start_s=round(self.start, 4),
                     end_s=round(self.end, 4) if self.end is not None else None,
+                    ceiling_mm_s=self.ceiling or None,
+                    last_verified_target_mm_s=self.steps[-1]["target_mm_s"] if self.steps else None,
+                    interrupted_target_mm_s=self.interrupted["target_mm_s"] if self.interrupted else None,
                     fixes=self.fixes, first_piece=self.first_piece,
                     boundaries=sum("geometry" in sample for sample in self.samples),
                     first_left_cm=first.get("left_cm"), first_right_cm=first.get("right_cm"),
@@ -91,12 +101,21 @@ class Trial:
         plan = "Quick Lineup" if self.phase == "Quick lineup" else "track scan"
         if self.target:
             plan = f"requested {self.target} lap{'s' if self.target != 1 else ''} at {self.speed} mm/s"
+        if self.ceiling:
+            plan = f"progressive speed test {self.speed} to {self.ceiling} mm/s"
         fixes = "1 fix" if self.fixes == 1 else f"{self.fixes} fixes"
         exits = "1 boundary" if a["boundaries"] == 1 else f"{a['boundaries']} boundaries"
         lines = [f"Trial {number} · {self.name} · {plan} · started {self.start:.3f}s",
                  f"  {fixes} · {exits} · {a['result']}"]
         if self.target:
             lines.append(f"  Live {self.live} · replay {len(self.passes)}")
+        if self.ceiling:
+            for step in self.steps:
+                result = "near target" if near_target(step) else "limited evidence"
+                lines.append(f"  {step['target_mm_s']} mm/s · median {step['median_mm_s']:g} · "
+                             f"{step['fixes']} fixes · gap {step['max_gap_s']:.3f}s · {result}")
+            if self.interrupted:
+                lines.append(f"  Stopped at {self.interrupted['target_mm_s']} mm/s target · incomplete lap")
         if self.layout:
             lines.append(f"  Route {self.layout}")
         if self.speeds:
@@ -125,7 +144,11 @@ class Trial:
         last = None
         for i, p in enumerate(self.passes):
             obs = pairs.get(i)
+            step = self.steps[i] if i < len(self.steps) else {}
             yield dict(lap=i+1, line_s=round(p.at, 4), evidence=p.evidence,
+                       target_mm_s=step.get("target_mm_s", "" if self.ceiling else self.speed or ""),
+                       median_mm_s=step.get("median_mm_s"), peak_mm_s=step.get("peak_mm_s"),
+                       fixes=step.get("fixes"), max_gap_s=step.get("max_gap_s"),
                        interval_s=round(p.at-last, 4) if last is not None else None,
                        confirmation_ms=round(1000*(p.confirmed_at-p.at)),
                        missed_sections=p.missed,
@@ -163,19 +186,22 @@ def write_analysis(directory, sessions, report):
     with (directory/"sections.csv").open("x", newline="", encoding="utf-8") as sf, \
          (directory/"laps.csv").open("x", newline="", encoding="utf-8") as lf, \
          (directory/"attempts.csv").open("x", newline="", encoding="utf-8") as af:
-        attempts = csv.DictWriter(af, common + ("start_s end_s fixes first_piece boundaries "
+        attempts = csv.DictWriter(af, common + ("start_s end_s ceiling_mm_s last_verified_target_mm_s "
+                                  "interrupted_target_mm_s fixes first_piece boundaries "
                                   "first_left_cm first_right_cm live_laps replay_laps marks result").split())
         sections = csv.DictWriter(sf, common + ("at_s slot expected piece geometry fixes lane "
                                   "location flags speed_mm_s left_cm right_cm first_exit error").split())
         laps = csv.DictWriter(lf, common + ("lap line_s interval_s evidence confirmation_ms "
+                              "median_mm_s peak_mm_s fixes max_gap_s "
                               "missed_sections observer_s observer_minus_line_ms match").split())
         attempts.writeheader()
         sections.writeheader()
         laps.writeheader()
         for tag, session in sessions.items():
             for number, trial in enumerate(session.trials, 1):
-                info = dict(tag=tag, name=trial.name, run=number, phase=trial.phase,
-                            target_laps=trial.target or "", target_mm_s=trial.speed or "")
+                info = dict(tag=tag, name=trial.name, run=number,
+                            phase="Progressive" if trial.ceiling else trial.phase,
+                            target_laps=trial.target or "", target_mm_s="" if trial.ceiling else trial.speed or "")
                 attempts.writerow(info | trial.attempt())
                 sections.writerows(info | sample for sample in trial.samples)
                 laps.writerows(info | row for row in trial.lap_rows())

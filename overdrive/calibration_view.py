@@ -2,6 +2,7 @@
 import pygame as pg
 
 from .calibration import LIMITS
+from .performance import CEILINGS, GOALS, near_target
 from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS, PAINT
 from .display import box, text, tag, vehicle_icon, font
 
@@ -50,19 +51,58 @@ def setting(view, r, x, field, title):
     view.buttons.append((pg.Rect(x+85, y+40, width-170, 62), ("field", field)))
 
 
+def speed_settings(view, r, car):
+    s = view.canvas
+    tag(s, "CEILING  /  MM/S", 442, 177, MINT)
+    text(s, "650 start   ·   +50 per lap", 441, 199, 18, TEXT, "bold")
+    for i, speed in enumerate(CEILINGS):
+        chosen = speed == r.ceiling
+        control(view, str(speed), 720+127*i, 176, 118, ("ceiling", speed),
+                MINT if chosen else SUB, BG if chosen else TEXT, height=47)
+    box(s, 440, 237, 780, 100, BG, 10)
+    runs = r.profiles.on_track(car, r.track)
+    tag(s, "VEHICLE PROFILE   /   THIS TRACK", 458, 250, MUTED)
+    if not runs:
+        text(s, "No speed tests on this layout yet." if car else "Select a vehicle to see its profile.",
+             457, 282, 19, TEXT, "bold")
+        return
+    laps = [row for run in runs for row in run["laps"]]
+    best = max((row["target_mm_s"] for row in laps if near_target(row)), default=None)
+    text(s, f"Best within 5% of target    {best or '—'} mm/s", 457, 276, 19, TEXT, "bold")
+    for i, goal in enumerate(GOALS):
+        hits = sum(row["target_mm_s"] == goal and near_target(row) for row in laps)
+        x = 914 + i*147
+        tag(s, f"{goal} MM/S", x, 250)
+        text(s, f"{hits} lap" + ("s" if hits != 1 else ""), x, 275, 18, MINT if hits else MUTED, "bold")
+    last = runs[-1]
+    end = last.get("interrupted")
+    at = end.get("target_mm_s") if isinstance(end, dict) else last.get("ceiling")
+    text(s, f"Last target {at} mm/s   ·   {last['result']}", 457, 306, 16, AMBER if end else MUTED, limit=747)
+
+
 def lobby(view, c, p):
     s, r, d = view.canvas, c.race, p.drive
     box(s, 413, 98, 835, 419, CARD)
     text(s, "Run settings", 440, 119, 28, TEXT, "bold")
-    control(view, "Restore defaults", 1054, 117, 166, "defaults", height=38)
-    setting(view, r, 440, "laps", "LAPS PER CAR")
-    setting(view, r, 841, "speed", "SPEED  /  MM/S")
     car = d.vehicle if d else c.cars[p.cursor] if c.cars else None
+    for i, label in enumerate(("Fixed speed", "Progressive")):
+        selected = i == r.progressive
+        control(view, label, 711+166*i, 117, 156, None if selected else "test_mode",
+                MINT if selected else SUB, BG if selected else TEXT, height=38)
+    if r.progressive:
+        tag(s, "ONE VEHICLE", 1082, 127, AMBER)
+        speed_settings(view, r, car)
+    else:
+        control(view, "Restore defaults", 1054, 117, 166, "defaults", height=38)
+        setting(view, r, 440, "laps", "LAPS PER CAR")
+        setting(view, r, 841, "speed", "SPEED  /  MM/S")
     ready = d and d.ready and not (d.closing or d.lost or d.need_stop)
     if car:
         icon = pg.transform.rotate(vehicle_icon(PAINT[p.cursor%6], car.truck, 18 if car.truck else 23), -90)
         s.blit(icon, icon.get_rect(center=(480,382)))
         text(s, f"P{p.number}   {car.name}", 539, 353, 21, COLORS[p.number-1], "bold", limit=300)
+        if r.progressive:
+            tag(s, car.tag, 860, 358, MUTED)
         if d:
             info = "Connected" if ready else d.label
             t = d.telemetry
@@ -85,11 +125,11 @@ def lobby(view, c, p):
         control(view, f"Release P{p.number}", 440, 448, 162, "release", enabled=not d.closing)
     elif car:
         control(view, f"Connect P{p.number}", 440, 448, 162, "connect",
-                enabled=not c.scanner and not c.owner(car) and not car.charging)
+                enabled=not c.scanner and not c.owner(car) and not car.charging and not (r.progressive and count))
     else:
         control(view, "Find cars", 440, 448, 162, "scan", enabled=not c.scanner)
     control(view, "Track map", 615, 448, 162, "track", enabled=c.stopped)
-    review = count > 0 and all(
+    review = (count == 1 and bool(d) if r.progressive else count > 0) and all(
         q.drive.ready and not (q.drive.armed or q.drive.closing or q.drive.need_stop or q.drive.lost)
         for q in r.drivers)
     control(view, "Review run", 1015, 448, 205, "prepare", MINT, BG, enabled=review)
@@ -104,6 +144,7 @@ def review(view, c):
     tag(s, "MOTORS DISARMED", 1080, 128, MINT)
     box(s, 440, 171, 780, 1, BORDER, 0)
     plan = ("1 scan lap    /    300 to 180 mm/s" if scan else
+            f"650 → {r.ceiling} mm/s    /    +50 per lap" if r.progressive else
             f"{r.laps} lap{'s' if r.laps != 1 else ''} per car    /    {r.speed} mm/s")
     text(s, plan, 440, 192, 23, MINT, "bold")
     for i, q in enumerate(cars):
@@ -113,6 +154,11 @@ def review(view, c):
     if not scan:
         from .map_view import draw_map
         draw_map(s, pg.Rect(829,182,390,225), r.track.tiles)
+        if r.progressive:
+            tag(s, f"UP TO {r.planned_laps} VERIFIED LAPS", 441, 290, MINT)
+            text(s, "Place only this vehicle at the stripe.", 440, 320, 18, TEXT)
+            text(s, "Clear the track and the space around it.", 440, 349, 18, TEXT)
+            text(s, "Stop if it slides or misses the track.", 440, 378, 18, AMBER)
     else:
         battery = cars[0].drive.telemetry
         voltage = f"{battery.mv/1000:.2f} V" if battery.mv is not None else "Unknown"

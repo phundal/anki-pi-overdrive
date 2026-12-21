@@ -179,8 +179,13 @@ def race_panel(view, c, now):
     elif p.number in r.entries:
         e = r.entries[p.number]
         if r.phase in ("Sampling", "Complete"):
-            title, detail = f"{e.laps}/{r.laps}", "Detected laps"
-            text(s, f"Observer marks   {len(r.marks[p.number])}", 1040, 349, 17, MUTED)
+            if r.progressive:
+                title = r.test.target if r.test else r.ceiling
+                detail = "Target mm/s" if r.test else "Final target mm/s"
+                text(s, f"{e.laps} / {r.planned_laps} verified laps", 1040, 349, 17, MINT)
+            else:
+                title, detail = f"{e.laps}/{r.laps}", "Detected laps"
+                text(s, f"Observer marks   {len(r.marks[p.number])}", 1040, 349, 17, MUTED)
         elif r.phase == "Racing":
             title, detail = f"{e.laps}/{r.laps}", "Laps complete"
         elif r.phase in ("Formation","Quick lineup","Lineup"):

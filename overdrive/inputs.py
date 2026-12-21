@@ -23,7 +23,7 @@ KEYS = {
     pg.K_RETURN: "confirm", pg.K_BACKSPACE: "release",
     pg.K_UP: "up", pg.K_DOWN: "down", pg.K_LEFT: "left", pg.K_RIGHT: "right",
 }
-CALIBRATION_KEYS = {pg.K_c: "prepare", pg.K_m: "mark", pg.K_TAB: "field"}
+CALIBRATION_KEYS = {pg.K_c: "prepare", pg.K_m: "mark", pg.K_TAB: "field", pg.K_p: "test_mode"}
 SLOTS = (pg.K_1, pg.K_2, pg.K_3, pg.K_4)
 PAD_ERRORS = (pg.error, RuntimeError)
 
@@ -147,6 +147,8 @@ class Inputs:
                 action = "prepare"
             if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER:
                 action = "field"
+            if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_RIGHTSTICK:
+                action = "test_mode"
             if self.console.calibrate and action == "confirm":
                 test = self.console.race
                 if test.phase == "Sampling" or (test.phase == "Complete" and monotonic()-test.since < 2):
@@ -219,7 +221,8 @@ class Inputs:
             if not pressed or pressed != hit:
                 return
             if hit == "start_run" and c.calibrate and c.race.phase == "Test setup":
-                c.command(c.focus, "confirm")
+                driver = c.players[c.race.roster[0]-1] if c.race.progressive else c.focus
+                c.command(driver, "confirm")
             elif hit == "start_scan" and c.mapper.phase == "Scan setup":
                 c.command(c.players[c.mapper.scout-1], "confirm")
             return
@@ -246,9 +249,11 @@ class Inputs:
             elif action == "select" and not c.focus.drive and value < len(c.cars):
                 c.focus.cursor = value
                 c.warning = False
+            elif c.calibrate and action == "ceiling":
+                c.race.set_value("ceiling", value)
             elif c.calibrate and action in ("field", "step"):
                 c.race.set_value(value, getattr(c.race, value) + (rest[0] if rest else 0))
-        elif c.calibrate and hit in ("defaults", "mark", "prepare"):
+        elif c.calibrate and hit in ("defaults", "mark", "prepare", "test_mode"):
             c.command(c.focus, hit)
 
     def close(self):

@@ -1,0 +1,99 @@
+"""Per-vehicle speed test evidence, separate from racing and fixed-speed trials."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from statistics import median
+
+from .protocol import TEST_SPEEDS
+
+CEILINGS = (800, 1000, 1200, TEST_SPEEDS[-1])
+DEFAULT_CEILING = 1200
+GOALS = (800, 1200)
+
+
+def layout(track):
+    return [[s.piece, s.kind, s.reverse] for s in track.sections]
+
+
+class SpeedTest:
+    def __init__(self, drive, track, ceiling, now):
+        car, t = drive.vehicle, drive.telemetry
+        self.drive = drive
+        self.vehicle = car
+        self.ceiling = ceiling
+        self.target = TEST_SPEEDS.start
+        self.rows = []
+        self.data = dict(started=datetime.now(timezone.utc).isoformat(), name=car.name, tag=car.tag,
+                         firmware=t.firmware, battery_mv=t.mv, layout=layout(track), ceiling=ceiling,
+                         laps=self.rows)
+        self.start = self.last_fix = now
+        self.gap = 0.
+        self.lane = None
+        self.speeds = []
+
+    def position(self, telemetry, now):
+        self.gap = max(self.gap, now - self.last_fix)
+        self.last_fix = now
+        self.lane = telemetry.lane + 1
+        self.speeds.append(telemetry.measured)
+
+    def sample(self, now):
+        return dict(target_mm_s=self.target, written_mm_s=self.drive.test_written or None,
+                    median_mm_s=median(self.speeds) if self.speeds else None,
+                    peak_mm_s=max(self.speeds, default=None), fixes=len(self.speeds), lane=self.lane,
+                    max_gap_s=round(max(self.gap, now-self.last_fix), 3),
+                    elapsed_s=round(now-self.start, 3))
+
+    def complete(self, crossing, now):
+        row = self.sample(now)
+        row.update(evidence=crossing.evidence, missed=crossing.missed)
+        self.rows.append(row)
+        return row
+
+    def advance(self, now):
+        self.target += TEST_SPEEDS.step
+        self.start = self.last_fix = now
+        self.speeds.clear()
+        self.gap = 0.
+        self.lane = None
+
+
+class Profiles:
+    """Keep all attempts, including incomplete ones. Only write after disarming."""
+    def __init__(self, store):
+        self.store = store
+        self.runs = {}
+        self.pending = False
+        self.error = ""
+        if store:
+            try:
+                self.runs = store.load_profiles()
+            except (ValueError, OSError, RecursionError):
+                self.error = "Could not read performance profiles. Check the file and reopen Calibration."
+
+    def record(self, test, reason, interrupted):
+        test.data.update(result=reason, interrupted=interrupted)
+        self.runs.setdefault(test.vehicle.key, []).append(test.data)
+        self.pending = True
+
+    def save(self):
+        if self.pending and self.store and not self.error:
+            try:
+                self.store.save_profiles(self.runs)
+            except OSError:
+                self.error = "Profile save failed. Check disk space. Review this attempt in Reports."
+            else:
+                self.pending = False
+
+    def on_track(self, vehicle, track):
+        if not vehicle or not track:
+            return []
+        route = layout(track)
+        return [r for r in self.runs.get(vehicle.key, ()) if r["layout"] == route]
+
+
+def near_target(row):
+    """Count only completed laps with a meaningful sample near the requested speed."""
+    target = row["target_mm_s"]
+    return ("evidence" in row and row["fixes"] >= 3
+            and abs(row["median_mm_s"] - target) <= .05 * target)

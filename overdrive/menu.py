@@ -13,7 +13,7 @@ from .reports import Reports
 MODES = {
     "race": ("Race", "Map the track, line up and race.", "Open race lobby"),
     "drive": ("Free drive", "Drive freely or check up to four drivers.", "Open free drive"),
-    "calibrate": ("Calibration", "Collect laps at a fixed speed.", "Open calibration"),
+    "calibrate": ("Calibration", "Test fixed speeds or build a speed profile.", "Open calibration"),
     "reports": ("Reports", "Review telemetry and track maps.", "View reports"),
 }
 
@@ -234,13 +234,14 @@ class Menu:
             lines = ("Browse saved sessions, including interrupted runs.",
                      "The newest vehicle attempt opens first.")
         elif self.mode == "calibrate":
-            for i, (name, value) in enumerate((("LAPS PER CAR", self.cal_laps), ("SPEED", f"{self.speed} mm/s"))):
+            fixed = f"{self.cal_laps} lap{'s' if self.cal_laps != 1 else ''} · {self.speed} mm/s"
+            for i, (name, value) in enumerate((("FIXED SPEED", fixed), ("PROGRESSIVE", "650 mm/s start"))):
                 x = 606+i*312
                 box(s, x, 356, 292, 116, BG, 10)
                 tag(s, name, x+21, 375)
-                text(s, value, x+20, 405, 29, TEXT, "bold")
-            lines = ("Adjust laps and speed on the next screen.",
-                     "Review the setup before starting a run.")
+                text(s, value, x+20, 405, 26, TEXT, "bold", limit=255)
+            lines = ("Choose Fixed speed or Progressive after the track check.",
+                     "Progressive tests one vehicle from 650 mm/s in steps of 50.")
         elif self.demo:
             lines = ("Connect a controller for each player." if self.pads_only
                      else "Player 1 uses the keyboard. Other players can join with controllers.",

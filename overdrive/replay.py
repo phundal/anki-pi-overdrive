@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,7 +29,7 @@ class Replay:
     recovery_fix: float | None = None
     phase: str = ""
     trials: list[Trial] = field(default_factory=list)
-    plan: tuple[int, int] = (0, 0)
+    plan: tuple[int, int, int] = (0, 0, 0)
 
     def stop(self):
         if self.run and self.run.pending:
@@ -67,8 +68,25 @@ class Replay:
                 self.trials[-1].phase = value
             return
         if event == "trial":
-            laps, speed = value.split()
-            self.plan = int(laps), int(speed)
+            laps, speed, *ceiling = map(int, value.split())
+            self.plan = laps, speed, ceiling[0] if ceiling else 0
+            return
+        if event in ("speed_lap", "speed_stop") and self.trials:
+            row = json.loads(value)
+            if not isinstance(row, dict) or row.get("target_mm_s") not in w.TEST_SPEEDS:
+                raise ValueError("Invalid speed test record.")
+            if event == "speed_lap":
+                if (type(row.get("fixes")) is not int or not isinstance(row.get("median_mm_s"), (int, float))
+                        or not isinstance(row.get("max_gap_s"), (int, float))):
+                    raise ValueError("Incomplete speed lap record.")
+                self.trials[-1].steps.append(row)
+            else:
+                self.trials[-1].interrupted = row
+            return
+        if event == "tx" and self.run and self.trials[-1].ceiling:
+            for op, data in w.frames(bytes.fromhex(value)):
+                if op == 0x24:
+                    self.trials[-1].active_target = int.from_bytes(data[:2], "little")
             return
         if event in ("observed", "detected", "trial_end") and self.trials:
             trial = self.trials[-1]
@@ -89,7 +107,7 @@ class Replay:
             if event == "armed" and value == "yes":
                 self.starts += 1
                 self.trials.append(Trial(now, self.name, self.phase or "Drive", *self.plan))
-                self.plan = (0, 0)
+                self.plan = (0, 0, 0)
                 if self.phase == "Quick lineup":
                     self.run = QuickLineup(self.track) if self.track else None
                 else:

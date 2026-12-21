@@ -18,7 +18,7 @@ Complete the [track check](../README.md#check-the-track) before setting up any t
 
 The keyboard shortcuts are **S** to find cars, **Up / Down** to choose, **Return** to connect, **C** to review and **Return** again to start.
 
-Each run can request 1–20 laps at 200–300 mm/s. The target uses confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Loss of window focus, stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
+Fixed-speed runs can request 1–20 laps at 200–300 mm/s. Both tests use confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Loss of window focus, stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
 
 ### Startup readings
 
@@ -26,11 +26,21 @@ Big Bang can repeat the same parked status during initial motion. When this happ
 
 The first wheel reading can include travel from before a stop. An optical 33 followed by a full straight on the first exit can establish the departure. Later crossings require the normal ordered sections. A short exit alone never earns a lap. If the car stops during acquisition, check the placement and clean the reader and track before a fresh trial.
 
+## Progressive speed test
+
+1. Confirm the track, choose **Progressive** in Run settings or press **P** or **R3**. Use the garage to connect one vehicle. Release any extra vehicles first. Place only the test vehicle at the stripe in a clear lane.
+2. Pick a ceiling with the mouse or Left / Right. The first lap requests 650 mm/s. Each verified return adds 50 mm/s. The choices are 800 (4 laps), 1,000 (8), 1,200 (12, default) and 1,500 mm/s (18). For a first physical run, try 800. The simulator can test the sequence but cannot predict real traction.
+3. Select **Review run** or press **C** or **R1**. Check the route, vehicle and maximum target. With the triggers released, select **Start run**, **Return** or **×**. The starting departure, manual marks and elapsed time never raise the target.
+4. Watch the car and the current target, measured speed and verified lap count. Press **Space**, **Options** or **L2** to stop. Progressive mode stops on the first explicit track loss, including a repeated parked status during motion. A lane change or low battery report also ends the run. A missed code or a lost Bluetooth link can interrupt a run even if the car is physically on the track. Watch for a physical stop and never rely on the radio alone.
+5. Choose **New test** after a completed run. An interrupted run returns to settings. Select the vehicle to see the best qualifying target and the counts at 800 and 1,200 mm/s for this layout. A qualifying lap has a verified crossing, at least three position reports after the speed command was written and a median reported speed within 5% of the target. A single qualifying lap does not establish reliable race or turbo performance. Repeat the test and examine the gaps, missed pieces and stopping behavior before considering higher settings.
+
+After stopping, Trackside saves attempts locally in `.trackside/hardware-performance.json` or `.trackside/simulator-performance.json`. It separates vehicles by their full device ID on this Mac, including cars with identical names. Each run records the layout, firmware, starting battery reading when available, ceiling, completed steps, stop reason and any incomplete step. Each step includes requested and written targets, median and peak reported speeds, position count, longest gap, lane and elapsed time. A completed step also records the crossing evidence and missed sections. The profile summary only uses matching layouts. Changing tracks or stopping early preserves earlier results.
+
 ## Multiple vehicles
 
 Find all vehicles upfront. Use only the selected scout on the track during a scan. The scan uses a 300 mm/s cruise and 180 mm/s approach, requests a stop at the stripe and records no test lap. Race, Free drive and Calibration reuse the same map across restarts. Choose **Track map → Rescan track** if the layout or direction changes. A failed scan leaves the last verified map in place.
 
-In the lobby, click a player card or press **1–4** to choose a slot. Select and connect one vehicle per slot. Place vehicles in distinct lanes at the stripe and allow room for trailers. Calibration holds the current lane and ignores steering and throttle commands. It cannot verify lane separation until each vehicle reports a position. Every connected vehicle joins when you click **Review run** and **Start run**. Each stops independently at its own target.
+In **Fixed speed**, click a player card or press **1–4** to choose a slot. Select and connect one vehicle per slot. Place vehicles in distinct lanes at the stripe and allow room for trailers. Calibration holds the current lane and ignores steering and throttle commands. It cannot verify lane separation until each vehicle reports a position. Every connected vehicle joins when you click **Review run** and **Start run**. Each stops independently at its own target.
 
 During the run, **1–4** mark crossings for the corresponding cars. **M** marks the selected vehicle. Use separate observers for simultaneous crossings where possible. Click **Release** or use Backspace to release the selected vehicle in the lobby.
 
@@ -48,7 +58,7 @@ Each hardware session saves a raw `logs/drive-*.csv`. Simulation uses `logs/demo
 | `sections.csv` | Route slot, expected and observed optical ID, number of fixes, final location, lane, flags, speed, wheel travel in cm and rejected observations. First exits can be partial and are excluded from slot averages. |
 | `track.png` | Route and sample evidence from the vehicle with the most supported circuits, available when a map was reconstructed. |
 
-Filter the CSV files by vehicle tag, run and phase. **Sampling** rows belong to the test. A separate scan is labeled **Scanning**. A repeated printed ID can belong to different physical positions. Compare by slot. Slot 0 is the departure half of the start straight. The final slot is the approach half. An empty expected ID means the route was still being learned or the car was looking for the start. A blank observed ID with zero fixes flags a section with wheel data alone.
+Filter the CSV files by vehicle tag, run and phase. **Sampling** identifies fixed-speed trials. **Progressive** adds the ceiling, last verified target and interrupted target to `attempts.csv` and per-lap speed and position statistics to `laps.csv`. A separate scan is labeled **Scanning**. A repeated printed ID can belong to different physical positions. Compare by slot. Slot 0 is the departure half of the start straight. The final slot is the approach half. An empty expected ID means the route was still being learned or the car was looking for the start. A blank observed ID with zero fixes flags a section with wheel data alone.
 
 Each mark pairs with at most one detected line time within 1.25 seconds, prioritizing the nearest pair. The timing window is a starting assumption for observer reaction time. Inspect unmatched times before treating them as detector errors. A missed key press or an extra tap also creates a mismatch. Confirmation delay measures how long Trackside waited for supporting data after the approach boundary. It can exceed the observer's reaction time.
 
