@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from statistics import median
 
 from .protocol import TEST_SPEEDS
+from .track import CurveHistory
 
 CEILINGS = (800, 1000, 1200, TEST_SPEEDS[-1])
 DEFAULT_CEILING = 1200
@@ -90,6 +91,24 @@ class Profiles:
             return []
         route = layout(track)
         return [r for r in self.runs.get(vehicle.key, ()) if r["layout"] == route]
+
+    def curve_samples(self, drive, track):
+        """Carry forward only direct, near-target calibration evidence."""
+        history = CurveHistory(track)
+        firmware = drive.telemetry.firmware
+        if firmware is None:
+            return []
+        for run in self.on_track(drive.vehicle, track):
+            if run.get("firmware") != firmware:
+                continue
+            for lap in run["laps"]:
+                samples = lap.get("curves_cm")
+                if not isinstance(samples, list) or lap.get("evidence") != "optical" or not near_target(lap):
+                    continue
+                for sample in samples:
+                    if isinstance(sample, list) and sample and sample[0] == lap.get("lane"):
+                        history.add(sample)
+        return history.snapshot()
 
 
 def near_target(row):

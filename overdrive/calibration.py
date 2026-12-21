@@ -6,7 +6,7 @@ from time import monotonic
 
 from . import protocol as w
 from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT
-from .performance import CEILINGS, DEFAULT_CEILING, Profiles, SpeedTest
+from .performance import CEILINGS, DEFAULT_CEILING, SpeedTest
 from .race import Entry, Race
 from .track import Navigator
 
@@ -33,7 +33,6 @@ class Calibration(Race):
         self.marks = {}
         self.progressive = False
         self.ceiling = DEFAULT_CEILING
-        self.profiles = Profiles(console.store)
         self.test = None
 
     @property
@@ -176,7 +175,8 @@ class Calibration(Race):
         self.change("Sampling", "Autonomous calibration in progress. Watch the cars.")
         for q in cars:
             d = q.drive
-            self.entries[q.number] = Entry(Navigator(self.track, staged=True, high_speed=self.progressive))
+            course = self.driving_course(d) if self.progressive else Navigator(self.track, staged=True)
+            self.entries[q.number] = Entry(course)
             self.last_line[q.number] = self.since
             self.marks[q.number] = []
             plan = (f"{self.planned_laps} {w.TEST_SPEEDS.start} {self.ceiling}" if self.progressive
@@ -259,6 +259,8 @@ class Calibration(Race):
         self.c.trace(d.vehicle.tag, "detected", f"{e.laps} {delay} {crossing.missed} {crossing.evidence}")
         if self.test:
             row = self.test.complete(crossing, now)
+            if nav.fast.learned:
+                row["curves_cm"] = nav.fast.learned
             self.c.trace(d.vehicle.tag, "speed_lap", json.dumps(row))
             if self.test.target < self.test.ceiling:
                 if not self.recording:

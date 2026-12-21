@@ -30,6 +30,7 @@ class Replay:
     phase: str = ""
     trials: list[Trial] = field(default_factory=list)
     plan: tuple[int, int, int] = (0, 0, 0)
+    curve_samples: list = field(default_factory=list)
 
     def stop(self):
         if self.run and self.run.needs_stripe:
@@ -70,6 +71,10 @@ class Replay:
                 self.trials[-1].phase = value
             elif self.run and value == "Racing":
                 self.trials[-1].phase = value
+            return
+        if event == "curve_seed":
+            samples = json.loads(value)
+            self.curve_samples = samples if isinstance(samples, list) else []
             return
         if event == "trial":
             laps, speed, *ceiling = map(int, value.split())
@@ -116,8 +121,9 @@ class Replay:
                     self.run = QuickLineup(self.track) if self.track else None
                 else:
                     self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
-                                         park=self.phase == "Formation",
+                                         park=self.phase == "Formation", curve_samples=self.curve_samples,
                                          high_speed=bool(self.trials[-1].ceiling) or self.phase in ("Countdown", "Racing"))
+            self.curve_samples = []
             return
         if event != "rx":
             return

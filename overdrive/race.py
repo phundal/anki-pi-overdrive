@@ -1,12 +1,14 @@
 """Low-speed mapping, formation and line starts on a verified flat circuit."""
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from time import monotonic
 
 from . import protocol as wire
 from .drive import CRAWL_SPEED, DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT, RECOVERY_AFTER
+from .performance import Profiles
 from .track import (APPROACH_REMAINING_MM, BUMPER_SETTINGS, DEFAULT_BUMPER_MM,
                     Navigator, QuickLineup, fraction, wheel_kind)
 
@@ -48,6 +50,13 @@ class Race:
         self.track = None
         self.scout = None
         self.bumpers = {}
+        self.profiles = Profiles(console.store)
+
+    def driving_course(self, drive):
+        samples = self.profiles.curve_samples(drive, self.track)
+        if samples and self.c.trace:
+            self.c.trace(drive.vehicle.tag, "curve_seed", json.dumps(samples))
+        return Navigator(self.track, staged=True, high_speed=True, curve_samples=samples)
 
     def bumper(self, p):
         return self.bumpers.get(p.drive.vehicle.key, DEFAULT_BUMPER_MM)
@@ -412,12 +421,13 @@ class Race:
             self.change("Countdown", "Everyone is on the starting grid.")
         elif now - self.since >= 3:
             for p in roster:
+                course = self.driving_course(p.drive)
                 if p.drive.arm():
                     self.c.stop_all("Start cancelled. Check all vehicles.")
                     return
                 # The first departure is worth zero, even after a manual correction.
                 entry = self.entries[p.number]
-                entry.course = Navigator(self.track, staged=True, high_speed=True)
+                entry.course = course
                 entry.laps = 0
             self.change("Racing", "GO! Use R2 to accelerate.")
 

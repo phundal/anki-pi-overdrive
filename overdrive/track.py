@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import cos, sin, pi, ceil
+from statistics import median
 
 from . import protocol as w
 
@@ -145,10 +146,52 @@ def fraction(t: w.Telemetry) -> float:
     return 1-f if t.flags & 0x40 else f
 
 
+class CurveHistory:
+    """Bounded samples for one vehicle, firmware and track. Lanes here are 1–4."""
+    def __init__(self, circuit, samples=()):
+        self.sections = circuit.sections
+        self.by_slot = {}
+        for sample in samples:
+            self.add(sample)
+
+    def add(self, sample):
+        if (not isinstance(sample, (list, tuple)) or len(sample) != 4
+                or any(type(x) is not int for x in sample)):
+            return
+        lane, index, left, right = sample
+        if (not 1 <= lane <= 4 or not 0 < index < len(self.sections)-1
+                or not 5 <= abs(left-right) <= 13 or not 29 <= (left+right)/2 <= 58
+                or self.sections[index].kind != ("L" if left < right else "R")):
+            return
+        readings = self.by_slot.setdefault((lane, index), [])
+        readings.append((left, right))
+        del readings[:-8]
+
+    def snapshot(self):
+        return [[lane, i, l, r] for (lane, i), readings in self.by_slot.items() for l, r in readings]
+
+    def matches(self, lane, index, wheels):
+        readings = self.by_slot.get((lane, index), ())
+        if len(readings) < 2:
+            return False
+        left, right = wheels
+        a = median(l for l, _ in readings)
+        b = median(r for _, r in readings)
+        # At speed the inside wheel can travel less while the outer travels
+        # farther. Keep the centre distance close to this vehicle's usual arc.
+        return (abs(left-a) <= 4 and abs(right-b) <= 4
+                and abs((left+right)-(a+b)) <= 4 and abs(left-right) <= abs(a-b)+7)
+
+
 class LapReference:
     """Corroborate missed curve IDs against this car's earlier optical lap."""
-    def __init__(self, circuit):
+    def __init__(self, circuit, samples=()):
         self.sections = circuit.sections
+        self.curves = CurveHistory(circuit, samples)
+        self.candidates = []
+        self.learned = []
+        self.optical_speed = 0
+        self.straight_codes = 0
         self.reference = None
         self.exits = {}
         self.paired_straight = False
@@ -156,32 +199,69 @@ class LapReference:
         self.confirming = False
         self.lane = None
 
-    def exit(self, index, wheels, observed, lane, paired):
+    def position(self, t, first, forward):
+        self.optical_speed = t.measured or 0
+        if t.piece in w.STRAIGHTS:
+            if first:
+                self.straight_codes = 1
+            elif self.straight_codes and forward:
+                self.straight_codes += 1
+            else:
+                self.straight_codes = 0
+
+    def exit(self, index, wheels, observed, lane, paired, elapsed):
         if index == 0 and observed:
             self.lane = lane
         if self.sections[index].kind == "S" and paired:
             self.paired_straight = True
+        if (elapsed is not None and observed and lane is not None
+                and self.sections[index].kind in ("L", "R") and 5 <= abs(wheels[0]-wheels[1]) <= 13):
+            self.candidates.append([lane+1, index, *wheels])
         self.exits[index] = wheels, bool(observed)
 
-    def matches_fast_curve(self, index, t):
-        # Thermo's 36/48 became 35/49 on the same turn at 1,000 mm/s.
-        # Both wheels shifted by 1 cm, with the same average travel.
+    def matches_fast_curve(self, index, t, elapsed):
         left, right = t.wheels
-        if (not self.reference or abs(left - right) != 14
+        if (not self.reference or not 14 <= abs(left-right) <= 16
                 or self.sections[index].kind != ("L" if left < right else "R")
                 or self.lane is None or t.lane != self.lane or not t.on_track
-                or not 0 <= t.last_transition - t.last_position <= 1.25 or (t.measured or 0) < 850):
+                or not 0 <= t.last_transition - t.last_position <= 1.25):
             return False
         a, b = self.reference[index]
-        return abs(left-a) <= 2 and abs(right-b) <= 2 and abs((left+right)-(a+b)) <= 2
+        if (abs(left-right) == 14 and (t.measured or 0) >= 850
+                and abs(left-a) <= 2 and abs(right-b) <= 2 and abs((left+right)-(a+b)) <= 2):
+            return True
+        # A speed reply during acceleration can lag behind the last optical
+        # fix. Require independent support from travel between two boundaries.
+        if (not elapsed or self.optical_speed < 800 or (t.measured or 0) < 750
+                or abs(left-a) > 4 or abs(right-b) > 4):
+            return False
+        speed = 5 * (left+right) / elapsed  # mean wheel cm to mm/s
+        return (speed >= 750 and abs(speed-self.optical_speed) <= .25*self.optical_speed
+                and self.curves.matches(self.lane+1, index, t.wheels))
+
+    def matches_unread_approach(self, t):
+        # Big Bang can miss both 34 codes after two silent bends. Require
+        # all three codes on the last straight and a learned arc for every
+        # turn. Never combine this with a marginal turn or a skewed approach.
+        left, right = t.wheels
+        if (self.provisional_curve or self.straight_codes != 3 or t.piece not in w.STRAIGHTS
+                or not t.on_track or self.optical_speed < 800 or (t.measured or 0) < 750
+                or not 0 <= t.last_transition - t.last_position <= 1.55
+                or abs(left-right) > 2 or not 32 <= (left+right)/2 <= 36):
+            return False
+        return all(self.curves.matches(self.lane+1, i, self.exits[i][0])
+                   for i, section in enumerate(self.sections) if section.kind in ("L", "R"))
 
     def can_confirm(self, t):
         # All exits must be present and in order (enforced by Navigator).
-        # Require an optical departure, a pair of distinct straight codes,
-        # a matching 34 and finally a fresh 33 before crediting the lap.
+        # A fresh optical 33 is still mandatory after this check.
         if (not self.reference or len(self.exits) != len(self.sections) or not self.paired_straight
-                or self.lane is None or self.lane != t.lane or not self.exits[len(self.sections)-1][1]
-                or not 0 <= t.last_transition - t.last_position <= .45 or (t.measured or 0) < 700):
+                or self.lane is None or self.lane != t.lane):
+            return False
+        if self.exits[len(self.sections)-1][1]:
+            if not 0 <= t.last_transition - t.last_position <= .45 or (t.measured or 0) < 700:
+                return False
+        elif not self.matches_unread_approach(t):
             return False
         left, right = t.wheels
         if not 30 <= (left+right)/2 <= 38 or abs(left-right) > 5:
@@ -191,7 +271,7 @@ class LapReference:
             wheels, seen = self.exits[i]
             if any(abs(a-b) > 4 for a, b in zip(wheels, self.reference[i])):
                 return False
-            if seen:
+            if seen or self.sections[i].kind == "A":
                 consecutive = 0
             else:
                 missed += 1
@@ -201,10 +281,16 @@ class LapReference:
         return True
 
     def finish(self, direct):
-        # Never train the reference on a recovered lap or a partial start.
+        # Only learn optically identified turns between two real exits on
+        # a direct return. Never feed recovered or interrupted laps back in.
+        self.learned = self.candidates if direct else []
+        self.candidates = []
+        for sample in self.learned:
+            self.curves.add(sample)
         if direct and len(self.exits) == len(self.sections):
             self.reference = {i: wheels for i, (wheels, _) in self.exits.items()}
         self.exits.clear()
+        self.straight_codes = 0
         self.confirming = self.provisional_curve = self.paired_straight = False
         self.lane = None
 
@@ -215,9 +301,9 @@ class Navigator:
     The cursor points at the section under the reader. An exit packet belongs
     to that section. Only a matching exit can advance it. Never score a timer.
     """
-    def __init__(self, circuit=None, *, staged=False, park=False, high_speed=False):
+    def __init__(self, circuit=None, *, staged=False, park=False, high_speed=False, curve_samples=()):
         self.circuit = circuit
-        self.fast = LapReference(circuit) if high_speed and circuit and staged and not park else None
+        self.fast = LapReference(circuit, curve_samples) if high_speed and circuit and staged and not park else None
         self.park = park
         self.scan = []
         self.index = None
@@ -258,7 +344,7 @@ class Navigator:
         return self.fast is not None and self.fast.confirming
 
     def confirmation_expired(self, now):
-        return self.needs_stripe and now - self.stripe_time > .5
+        return self.needs_stripe and now - self.stripe_time > (.5 if self.approach else .35)
 
     def grid_approach(self):
         """Only the final, optically identified approach on a verified map."""
@@ -308,10 +394,13 @@ class Navigator:
         if expected and (expected.piece, expected.reverse) != optical:
             raise ValueError(f"Expected piece {expected.piece}, saw {t.piece}. Check direction or rescan.")
         progress = fraction(t)
+        forward = t.optical == self.first_offset and progress > self.last_fraction
+        if self.fast:
+            self.fast.position(t, not self.observed, forward)
         if not self.observed:
             self.first_offset = t.optical
             self.paired_codes = False
-        elif t.optical == self.first_offset and progress > self.last_fraction:
+        elif forward:
             self.paired_codes = True
         self.observed = optical
         self.last_index, self.last_fraction = self.index, progress
@@ -323,7 +412,7 @@ class Navigator:
             if self.needs_stripe:
                 if self.confirmation_expired(now) or t.lane != self.fast.lane:
                     raise ValueError("Late or displaced stripe reading after missed codes.")
-                return self._complete(now, "mapped wheels + stripe")
+                return self._complete(now, "mapped wheels + stripe" if self.approach else "learned curves + stripe")
             if self.circuit is None:
                 self.circuit = Circuit(tuple(self.scan))
             return self._complete(now, "optical")
@@ -335,6 +424,7 @@ class Navigator:
             if t.wheels == self.last_raw:
                 return None
             raise ValueError("Overlapping boundary reports. Check the track.")
+        elapsed = now - self.last_exit if self.last_exit is not None else None
         self.last_exit, self.last_raw = now, t.wheels
         if self.pending:
             raise ValueError("Missed the segment after a possible crossing.")
@@ -388,7 +478,7 @@ class Navigator:
         if self.needs_stripe:
             raise ValueError("Missing optical 33 after a marginal approach.")
         if self.fast and t.wheels:
-            self.fast.exit(self.index, t.wheels, obs, t.lane, bool(obs and self.paired_codes))
+            self.fast.exit(self.index, t.wheels, obs, t.lane, bool(obs and self.paired_codes), elapsed)
             if self.expected.kind == "A":
                 skew = abs(t.wheels[0] - t.wheels[1]) > 3
                 if self.sparse or skew or self.fast.provisional_curve:
@@ -397,7 +487,7 @@ class Navigator:
                         raise ValueError("Insufficient evidence after a marginal curve.")
         if self.needs_stripe:
             kind = "A"
-        elif self.fast and t.wheels and self.fast.matches_fast_curve(self.index, t):
+        elif self.fast and t.wheels and self.fast.matches_fast_curve(self.index, t, elapsed):
             self.fast.provisional_curve = True
             kind = self.expected.kind
         elif self.index == 0 and not self.awaiting and obs and self.last_boundary is None:

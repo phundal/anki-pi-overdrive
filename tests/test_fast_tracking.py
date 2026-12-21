@@ -2,7 +2,7 @@
 import unittest
 
 from overdrive import protocol as w
-from overdrive.track import Navigator
+from overdrive.track import CurveHistory, Navigator
 from tests.test_mapping import SIX, make_map, run, sequence
 from tests.test_race import boundary, code
 
@@ -61,6 +61,92 @@ class FastTrackingTests(unittest.TestCase):
         lap, = run(nav, [(10.334, code(33))])
         self.assertEqual(lap.evidence, "mapped wheels + stripe")
         self.assertFalse(nav.fast.provisional_curve)
+
+    def big_bang(self, seed=(), starts=(0., 7.)):
+        # Big Bang started between codes, then read both early laps directly.
+        nav = Navigator(make_map(), staged=True, high_speed=True, curve_samples=seed)
+        for start in starts:
+            packets = list(sequence(SIX, start=start))
+            if start == 0:
+                packets = packets[1:]
+            packets = [(at, wheels(38, 47) if frame == boundary(18) else frame)
+                       for at, frame in packets]
+            lap, = run(nav, packets + [(start+6.85, code(33, speed=855))])
+            self.assertEqual(lap.evidence, "optical")
+        return nav
+
+    def big_bang_turn(self, nav, *, speed=817, optical=855, elapsed=.479, turn=(35, 49)):
+        reply = w.packet(0x36, bytes(4) + speed.to_bytes(2, "little"))
+        return run(nav, [(14., code(33, speed=optical)), (14.058, boundary(33)),
+                         (14.121, reply), (14.508, wheels(37, 49)),
+                         (14.508+elapsed, wheels(*turn))])
+
+    def test_big_bang_acceleration_reply_and_two_silent_turns(self):
+        nav = self.big_bang()
+        before = nav.fast.curves.snapshot()
+        self.assertEqual(self.big_bang_turn(nav), [])
+        self.assertEqual(nav.index, 3)
+        self.assertTrue(nav.fast.provisional_curve)
+        rest = [(at + 6.8, packet) for at, packet in fast_lap()[4:]]
+        self.assertEqual(run(nav, rest), [])
+        self.assertTrue(nav.needs_stripe)
+        lap, = run(nav, [(17.14, code(33, speed=900))])
+        self.assertEqual(lap.evidence, "mapped wheels + stripe")
+        self.assertEqual(nav.fast.curves.snapshot(), before)
+        self.assertEqual(nav.fast.learned, [])
+
+    def test_adaptive_curve_rejects_unrelated_or_weak_evidence(self):
+        for kwargs in (dict(speed=0), dict(optical=700), dict(elapsed=.18),
+                       dict(elapsed=.8), dict(turn=(49, 35)), dict(turn=(34, 51)),
+                       dict(turn=(40, 54))):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Ambiguous"):
+                self.big_bang_turn(self.big_bang(), **kwargs)
+        for seed in ([], [[1, 2, 38, 47]], [[2, 4, 38, 47]], [[2, 2, 48, 38]],
+                     [[2, 2, 33, 42]]):
+            with self.subTest(seed=seed), self.assertRaisesRegex(ValueError, "Ambiguous"):
+                self.big_bang_turn(self.big_bang(seed, starts=(7.,)))
+        seeded = self.big_bang([[2, 2, 38, 47]], starts=(7.,))
+        self.assertEqual(self.big_bang_turn(seeded), [])
+        self.assertTrue(seeded.fast.provisional_curve)
+
+    def test_curve_history_is_bounded_and_direction_specific(self):
+        samples = [[2, 2, 38, 47]] * 10 + [[2, 0, 37, 47], [2, 2, 47, 37],
+                                          [5, 2, 37, 47], [2, 2, 35, 49], None]
+        history = CurveHistory(make_map(), samples)
+        self.assertEqual(history.snapshot(), [[2, 2, 38, 47]] * 8)
+        self.assertTrue(history.matches(2, 2, (35, 50)))
+        self.assertFalse(history.matches(1, 2, (35, 50)))
+
+    def silent_return(self, *, third=2, approach=(34, 34), turn=(37, 49)):
+        middle = bytearray(code(40, speed=886))
+        middle[2] += 1
+        last = bytearray(code(40, speed=878))
+        last[2] += third
+        return [(14., code(33, speed=843)), (14.061, boundary(33)),
+                (14.511, wheels(37, 48)), (15.021, wheels(36, 47)),
+                (15.262, code(40, speed=848)), (15.441, middle), (15.622, last),
+                (15.682, boundary(40)), (16.161, wheels(*turn)), (16.641, wheels(36, 49)),
+                (17.033, wheels(*approach))]
+
+    def test_learned_arcs_and_full_straight_can_wait_for_33_without_34(self):
+        nav = self.big_bang()
+        self.assertEqual(run(nav, self.silent_return()), [])
+        self.assertTrue(nav.needs_stripe)
+        self.assertTrue(nav.confirmation_expired(17.39))
+        lap, = run(nav, [(17.301, code(33, speed=850))])
+        self.assertEqual((lap.missed, lap.evidence), (5, "learned curves + stripe"))
+        self.assertEqual(nav.fast.learned, [])
+
+    def test_missing_approach_requires_strong_curve_straight_and_stripe_evidence(self):
+        for kwargs in (dict(third=1), dict(approach=(34, 37)), dict(turn=(42, 51)),
+                       dict(turn=(36, 50))):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                run(self.big_bang(), self.silent_return(**kwargs))
+        with self.assertRaises(ValueError):
+            run(self.big_bang(starts=(7.,)), self.silent_return())
+        for last in [(17.4, code(33)), (17.2, boundary(33)), (17.21, code(33, lane=2))]:
+            with self.subTest(last=last), self.assertRaises(ValueError):
+                run(self.big_bang(), self.silent_return() + [last])
 
     def test_marginal_curve_cannot_use_normal_lap_rules(self):
         packets = fast_lap(turn=(35, 49), straight=False)

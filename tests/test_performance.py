@@ -198,6 +198,63 @@ class SpeedTests(unittest.TestCase):
         self.assertEqual(run["interrupted"]["target_mm_s"], 650)
         self.assertIsNone(run["interrupted"]["median_mm_s"])
 
+    def test_curve_samples_survive_restart_and_never_cross_vehicle_or_firmware(self):
+        self.start()
+        self.lap()
+        self.lap()
+        self.c.stop_all()
+        saved = self.save()
+        self.assertEqual(saved["laps"][0]["curves_cm"][0], [2, 1, 39, 46])
+        profiles = Profiles(TrackStore(self.root, False))
+        samples = profiles.curve_samples(self.d, self.track)
+        self.assertEqual(len(samples), 8)
+        self.assertFalse(profiles.curve_samples(self.d, make_map(EIGHT)))
+        other = Drive(Vehicle("other-000111", 8, None), self.c.stop_all, self.log)
+        other.telemetry.firmware = 11866
+        self.assertFalse(profiles.curve_samples(other, self.track))
+        self.d.telemetry.firmware += 1
+        self.assertFalse(profiles.curve_samples(self.d, self.track))
+        self.d.telemetry.firmware -= 1
+        race = Console(trace=self.log, race=True, storage=self.root).race
+        course = race.driving_course(self.d)
+        self.assertEqual(course.fast.curves.snapshot(), samples)
+        self.assertIsNone(course.fast.reference)
+        self.assertEqual(self.log.rows[-1][2], "curve_seed")
+
+    def test_seeded_replay_needs_no_local_profile(self):
+        self.start()
+        self.lap()
+        self.c.stop_all()
+        self.save()
+        self.start()
+        self.lap()
+        self.written()
+        self.frame(code(33, speed=855) + boundary(33))
+        self.now += .24
+        self.p.sample(0, 0, self.now)
+        self.now += .04
+        self.frame(wire.packet(0x29, bytes(14) + bytes((36, 50))))
+        self.assertTrue(self.r.entries[1].course.fast.provisional_curve)
+        for piece in SIX[2:]:
+            first = code(piece, speed=850)
+            if piece == 40:
+                second = bytearray(first)
+                second[2] += 1
+                first += second
+            self.frame(first + boundary(piece))
+        self.assertEqual(self.d.target, 700)
+        self.frame(code(33, speed=850))
+        self.assertEqual(self.d.target, 750)
+        self.c.stop_all()
+        recovered = self.save()["laps"][-1]
+        self.assertNotIn("curves_cm", recovered)
+        replay, = self.log.replay(self.root/"seeded.csv").values()
+        self.assertEqual(len(replay.trials[-1].passes), 2)
+        self.assertEqual(replay.trials[-1].passes[-1].evidence, "mapped wheels + stripe")
+        self.log.rows = [row for row in self.log.rows if row[2] != "curve_seed"]
+        cold, = self.log.replay(self.root/"cold.csv").values()
+        self.assertEqual(len(cold.trials[-1].passes), 1)
+
     def test_no_promotion_without_writer_or_on_lane_change(self):
         self.start()
         self.lap(write=False)

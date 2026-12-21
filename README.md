@@ -88,7 +88,7 @@ Choose **Progressive** in Run settings. Connect one vehicle and place it just be
 
 Trackside starts at **650 mm/s** and adds **50 mm/s per verified lap**. It requests a stop on track loss, a lane change, a tracking or control fault, or completion of the ceiling lap. Verify the physical stop before touching the vehicle. The [performance profile](docs/CALIBRATION.md#progressive-speed-test) keeps completed laps and interrupted attempts separately. Selecting the same vehicle on this layout shows its history, including evidence for 800 and 1,200 mm/s. Race and turbo settings stay unchanged.
 
-If high speed causes missed curve codes, Trackside compares wheel travel with an earlier verified lap by the same car in that run. A recovered **mapped wheels + stripe** lap requires independent readings on a straight and at the stripe. A missing confirmation stops the test. See the [scoring rules](REFERENCES.md#scoring) for the limits.
+If high speed causes missed curve codes, Trackside compares wheel travel with an earlier verified lap by the same car in that run. It learns individual curves from direct readings and reuses calibration data for that vehicle, firmware, layout and lane. Recovery requires independent readings on a straight and at the stripe. A missing confirmation stops the test. See the [scoring rules](REFERENCES.md#scoring) for the limits.
 
 ![Progressive calibration and saved simulator results for Ground Shock](docs/progressive.png)
 
