@@ -304,6 +304,7 @@ class Drive:
         if error:
             return error
         self.armed = True
+        self.telemetry.lateral = wire.LateralPosition()
         self.started = self.first_fix_grace = 0.0
         self.label = "Driving"
         self._report("armed", "yes")
@@ -370,11 +371,12 @@ class Drive:
         direction, self.request = self.request, 0
         pos = self.telemetry
         if (self.recovering or pos.last_position <= self.last_lane or pos.lane is None
+                or pos.lateral.pending is not None
                 or now - pos.last_position > LANE_AGE or not pos.measured):
             self.label = "Need lane reading"
             return
-        lane = pos.lane + direction
-        if lane not in range(4):
+        lane = pos.tracked_lane + direction
+        if lane not in range(4) or pos.lane + direction not in range(4):
             self.label = "Track edge"
             return
         # The vehicle's internal estimate may still say 'center'. Rebase from
@@ -382,6 +384,7 @@ class Drive:
         await self._send(wire.offset(pos.optical))
         if self.armed and self.target and not self.closing:
             await self._send(wire.lane_change(lane))
+            pos.lateral.request(lane, monotonic())
             self.last_lane = now
             self.label = "Driving"
 

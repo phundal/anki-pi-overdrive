@@ -6,7 +6,7 @@ from functools import lru_cache
 import pygame as pg
 
 from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS
-from .display import box, text, tag, font, emblem, SIZE
+from .display import box, text, tag, font, emblem, lane_label, SIZE
 from .track import BUMPER_SETTINGS, Circuit
 
 
@@ -139,7 +139,7 @@ def race_panel(view, c, now):
                 stale = not entry.confirmed and r.phase=="Lineup"
             elif loc:
                 i, f, stale = loc
-                xy = course.location(i, f, (t.optical or 0)/380)
+                xy = course.location(i, f, (t.lateral.display_mm(now) or 0)/380)
             else:
                 continue
             markers.append((q.number, xy, stale))
@@ -203,7 +203,10 @@ def race_panel(view, c, now):
         speed = t.measured if t.last_speed and now-t.last_speed<1.5 else None
         text(s, "–" if speed is None else speed, 1040, 389, 28, TEXT, "bold")
         tag(s, "MM/S", 1129, 399)
-        tag(s, f"{t.reports} FIXES", 1040, 441, MUTED)
+        position = lane_label(t, now) if r.phase in ("Racing", "Sampling") else ""
+        text(s, position or f"{t.reports} FIXES", 1040, 434, 15, MINT if position else MUTED, "mono", limit=192)
+        if position:
+            text(s, f"{t.reports} FIXES", 1040, 454, 12, MUTED, "mono")
     if any(m[2] for m in markers) and r.phase in ("Racing","Formation","Quick lineup","Sampling"):
         tag(s, "GRAY = LAST KNOWN", 1040, 470, AMBER)
     elif p.number in r.entries and r.entries[p.number].recovered:

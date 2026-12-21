@@ -26,22 +26,28 @@ class SpeedTest:
         self.rows = []
         self.data = dict(started=datetime.now(timezone.utc).isoformat(), name=car.name, tag=car.tag,
                          firmware=t.firmware, battery_mv=t.mv, layout=layout(track), ceiling=ceiling,
-                         laps=self.rows)
+                         laps=self.rows, repeats=[])
         self.start = self.last_fix = now
         self.gap = 0.
-        self.lane = None
+        self.start_lane = self.lane = None
+        self.offsets = []
         self.speeds = []
 
     def position(self, telemetry, now):
         self.gap = max(self.gap, now - self.last_fix)
         self.last_fix = now
-        self.lane = telemetry.lane + 1
+        self.lane = telemetry.tracked_lane + 1
+        if self.start_lane is None:
+            self.start_lane = self.lane
+        self.offsets.append(telemetry.optical)
         self.speeds.append(telemetry.measured)
 
     def sample(self, now):
         return dict(target_mm_s=self.target, written_mm_s=self.drive.test_written or None,
                     median_mm_s=median(self.speeds) if self.speeds else None,
                     peak_mm_s=max(self.speeds, default=None), fixes=len(self.speeds), lane=self.lane,
+                    start_lane=self.start_lane, min_offset_mm=min(self.offsets, default=None),
+                    max_offset_mm=max(self.offsets, default=None),
                     max_gap_s=round(max(self.gap, now-self.last_fix), 3),
                     elapsed_s=round(now-self.start, 3))
 
@@ -51,11 +57,14 @@ class SpeedTest:
         self.rows.append(row)
         return row
 
-    def advance(self, now):
-        self.target += TEST_SPEEDS.step
+    def advance(self, now, *, repeat=False):
+        if not repeat:
+            self.target += TEST_SPEEDS.step
         self.start = self.last_fix = now
         self.speeds.clear()
+        self.offsets.clear()
         self.gap = 0.
+        self.start_lane = self.lane
         self.lane = None
 
 

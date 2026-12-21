@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterator
 
 SERVICE = "be15beef-6186-407e-8381-0bd89c4d8df4"
@@ -81,6 +81,14 @@ def lane_change(lane: int) -> bytes:
     return packet(0x25, struct.pack("<HHfBB", 250, 900, LANES[lane], 0, 0))
 
 
+def requested_lane(payload: bytes) -> int | None:
+    """Decode a recorded lane command for the driver check and replay."""
+    if len(payload) < 8:
+        return None
+    offset, = struct.unpack_from("<f", payload, 4)
+    return LANES.index(offset) if offset in LANES else None
+
+
 def optical_offset(piece: int, location: int, flags: int) -> float | None:
     """Compute lateral distance from printed location codes in driving coordinates.
 
@@ -100,6 +108,53 @@ def optical_offset(piece: int, location: int, flags: int) -> float | None:
     if not 0 <= row < 16 or flags & 0x20:
         return None
     return (7.5 - row if flags & 0x40 else row - 7.5) * 9.0
+
+
+@dataclass
+class LateralPosition:
+    """Track the optical row separately from the driver's confirmed lane."""
+    lane: int | None = None
+    pending: int | None = None
+    candidate: tuple | None = None
+    since: float = 0.
+    requested: int | None = None
+    expires: float = 0.
+    origin: float | None = None
+    mm: float | None = None
+    at: float = 0.
+
+    def display_mm(self, now):
+        # Interpolate only for the display. No prediction across missing fixes.
+        if self.mm is None:
+            return None
+        fraction = min(1., max(0., (now-self.at)/.12))
+        return self.origin + fraction * (self.mm-self.origin)
+
+    def request(self, lane, now):
+        self.requested, self.expires = lane, now + 1.2
+
+    def observe(self, mm, nearest, code, now):
+        if self.mm != mm:
+            previous = self.display_mm(now)
+            self.origin = previous if previous is not None else mm
+            self.mm, self.at = mm, now
+        if self.lane is None:
+            self.lane = nearest
+        if now > self.expires:
+            self.requested = None
+        # A commanded lane still needs a fresh reading near its centre.
+        if self.requested == nearest and abs(mm-LANES[nearest]) <= 9:
+            self.lane, self.requested = nearest, None
+        # Keep one optical row of hysteresis on either side of a boundary.
+        boundary = (LANES[self.lane] + LANES[nearest]) / 2
+        if nearest != self.lane and abs(mm-boundary) > 9:
+            if self.pending != nearest or now-self.since > 1.5:
+                self.pending, self.candidate, self.since = nearest, code, now
+                return
+            if self.candidate == code:
+                return
+            self.lane, self.requested = nearest, None
+        self.pending = self.candidate = None
 
 
 @dataclass
@@ -124,6 +179,11 @@ class Telemetry:
     wheels: tuple[int, int] | None = None
     last_transition: float = 0.0
     reports: int = 0
+    lateral: LateralPosition = field(default_factory=LateralPosition)
+
+    @property
+    def tracked_lane(self):
+        return self.lateral.lane if self.lateral.lane is not None else self.lane
 
     @property
     def lane(self) -> int | None:
@@ -142,6 +202,11 @@ class Telemetry:
                 )
                 self.flags = body[8] if len(body) > 8 else None
                 self.optical = optical_offset(self.piece, self.location, self.flags) if self.flags is not None else None
+                if self.optical is None or now-self.last_position > 2:
+                    self.lateral = LateralPosition()
+                if self.optical is not None:
+                    code = self.transitions, self.piece, self.location
+                    self.lateral.observe(self.optical, self.lane, code, now)
                 self.last_position = now
                 self.last_speed = now
                 if self.measured:
@@ -165,9 +230,11 @@ class Telemetry:
                 self.battery_low = bool(body[2] & 1)
                 if not self.on_track:
                     self.optical = None
+                    self.lateral = LateralPosition()
             elif op == 0x2B:
                 self.on_track = False
                 self.optical = None
+                self.lateral = LateralPosition()
             elif op not in (0x17, 0x29):
                 continue
             self.last_rx = now

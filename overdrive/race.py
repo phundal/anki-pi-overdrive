@@ -280,6 +280,8 @@ class Race:
                 and nav.expected.kind in ("S", "L", "R")):
             p.drive.mapped_progress(t.last_transition)
         if not boundary:
+            if self.phase == "Racing":
+                entry.lane = t.tracked_lane
             if (self.phase == "Quick lineup" and not entry.last_fix and p.drive.started
                     and t.last_position-p.drive.started >= RECOVERY_AFTER and self.c.trace):
                 self.c.trace(p.drive.vehicle.tag, "recovered",

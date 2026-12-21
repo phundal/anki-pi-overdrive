@@ -8,7 +8,7 @@ from time import monotonic
 
 import pygame as pg
 
-from .protocol import MAX_SPEED
+from .protocol import LANES, MAX_SPEED
 
 SIZE = 1280, 800
 BG = "#0c1016"
@@ -172,7 +172,17 @@ def vehicle_icon(color, truck, width):
     return pg.transform.smoothscale(s, (width, round(width * h / 90)))
 
 
-def road(s, x, y, w, h, vehicle, lane, distance, color):
+def lane_label(t, now):
+    mm = t.lateral.display_mm(now)
+    if mm is None or now-t.last_position > 1.2:
+        return ""
+    lane = f"LANE {t.tracked_lane+1}"
+    if t.lateral.pending is not None:
+        lane += f"→{t.lateral.pending+1}?"
+    return f"{lane}  {mm:+.1f} mm"
+
+
+def road(s, x, y, w, h, vehicle, lane, distance, color, lateral_mm=None):
     box(s, x, y, w, h, "#29323d", 5)
     for edge in (x+3, x+w-12):
         box(s, edge, y, 9, h, "#576575", 0)
@@ -187,10 +197,11 @@ def road(s, x, y, w, h, vehicle, lane, distance, color):
             for dy in range(-21 + int(distance) % 39, h, 39):
                 box(s, center-int(span/2), y+max(0, dy), 2, min(h, dy+21)-max(0, dy), "#717d8a", 0)
         text(s, i+1, center-6, y+h-36, 19, MINT if lane == i else MUTED, "mono")
-        if lane == i and vehicle:
-            icon = vehicle_icon(color, vehicle.truck, 61)
-            pos = icon.get_rect(center=(center, y+h//2-10))
-            s.blit(icon, pos)
+    if lane is not None and vehicle:
+        mm = LANES[lane] if lateral_mm is None else lateral_mm
+        center = round(x + w/2 + mm * span / (LANES[1]-LANES[0]))
+        icon = vehicle_icon(color, vehicle.truck, 61)
+        s.blit(icon, icon.get_rect(center=(center, y+h//2-10)))
     if lane is None:
         box(s, x+44, y+h//2-19, w-88, 38, BG, 7)
         tag(s, "NO LANE FIX", x+(w-100)//2, y+h//2-9)
@@ -324,11 +335,11 @@ class Display:
             (701,"PIECE", str(t.piece) if fresh else "—")]:
             tag(s, label, x, 445)
             text(s, value, x, 467, 20, TEXT, "bold")
-        race = c.race
-        tag(s, race.phase.upper() if race else "LANE POSITION", 839, 125, MINT if race else MUTED)
+        position = lane_label(t, now) if fresh else ""
+        tag(s, position or "LANE POSITION", 839, 125, MINT if position else MUTED)
         text(s, f"{t.reports if t else 0} REPORTS", 1221, 125, 14, MUTED, "mono", right=True)
-        road(s, 839, 165, 382, 326, car, t.lane if fresh else None,
-             self.distance, PAINT[p.cursor%6])
+        road(s, 839, 165, 382, 326, car, t.tracked_lane if fresh else None,
+             self.distance, PAINT[p.cursor%6], t.lateral.display_mm(now) if fresh else None)
 
     def slots(self, console, now):
         s = self.canvas

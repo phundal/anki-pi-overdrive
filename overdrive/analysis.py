@@ -28,6 +28,7 @@ class Trial:
     passes: list[Pass] = field(default_factory=list)
     samples: list[dict] = field(default_factory=list)
     live: int = 0
+    mixed_lines: list[float] = field(default_factory=list)
     outcome: str = ""
     end: float | None = None
     first_piece: int | None = None
@@ -37,6 +38,10 @@ class Trial:
     fixes: int = 0
     speeds: list[int] = field(default_factory=list)
     current: dict = field(default_factory=dict)
+
+    @property
+    def mixed_laps(self):
+        return len(self.mixed_lines)
 
     def position(self, t, now):
         if not self.fixes:
@@ -48,7 +53,8 @@ class Trial:
         self.speeds.append(t.measured)
         s = self.current
         s["fixes"] = s.get("fixes", 0) + 1
-        s.update(piece=t.piece, lane=1+t.lane if t.lane is not None else "",
+        s.update(piece=t.piece, lane=1+t.tracked_lane if t.tracked_lane is not None else "",
+                 optical_mm=t.optical, raw_lane=1+t.lane if t.lane is not None else "",
                  location=t.location, flags=t.flags, speed_mm_s=t.measured)
 
     def boundary(self, t, now, nav):
@@ -93,7 +99,8 @@ class Trial:
                     fixes=self.fixes, first_piece=self.first_piece,
                     boundaries=sum("geometry" in sample for sample in self.samples),
                     first_left_cm=first.get("left_cm"), first_right_cm=first.get("right_cm"),
-                    live_laps=self.live, replay_laps=len(self.passes), marks=len(self.marks),
+                    live_laps=self.live, replay_laps=len(self.passes), mixed_laps=self.mixed_laps,
+                    marks=len(self.marks),
                     result=self.outcome or ("disarmed" if self.end is not None else "no end event"))
 
     def summary(self, number):
@@ -110,6 +117,8 @@ class Trial:
         if self.target:
             lines.append(f"  Live {self.live} · replay {len(self.passes)}")
         if self.ceiling:
+            if self.mixed_laps:
+                lines.append(f"  Excluded {self.mixed_laps} crossing(s) with a lane change or unsettled lane.")
             for step in self.steps:
                 result = "near target" if near_target(step) else "limited evidence"
                 lines.append(f"  {step['target_mm_s']} mm/s · median {step['median_mm_s']:g} · "
@@ -142,12 +151,20 @@ class Trial:
     def lap_rows(self):
         pairs, extra = self.compare()
         last = None
+        excluded = iter(self.mixed_lines)
+        skipped = next(excluded, None)
         for i, p in enumerate(self.passes):
+            # A repeated target starts at the excluded crossing. Avoid
+            # combining the mixed lap and the clean repeat in one interval.
+            while skipped is not None and skipped < p.at:
+                last, skipped = skipped, next(excluded, None)
             obs = pairs.get(i)
             step = self.steps[i] if i < len(self.steps) else {}
             yield dict(lap=i+1, line_s=round(p.at, 4), evidence=p.evidence,
                        target_mm_s=step.get("target_mm_s", "" if self.ceiling else self.speed or ""),
                        median_mm_s=step.get("median_mm_s"), peak_mm_s=step.get("peak_mm_s"),
+                       start_lane=step.get("start_lane"), lane=step.get("lane"),
+                       min_offset_mm=step.get("min_offset_mm"), max_offset_mm=step.get("max_offset_mm"),
                        fixes=step.get("fixes"), max_gap_s=step.get("max_gap_s"),
                        interval_s=round(p.at-last, 4) if last is not None else None,
                        confirmation_ms=round(1000*(p.confirmed_at-p.at)),
@@ -188,11 +205,12 @@ def write_analysis(directory, sessions, report):
          (directory/"attempts.csv").open("x", newline="", encoding="utf-8") as af:
         attempts = csv.DictWriter(af, common + ("start_s end_s ceiling_mm_s last_verified_target_mm_s "
                                   "interrupted_target_mm_s fixes first_piece boundaries "
-                                  "first_left_cm first_right_cm live_laps replay_laps marks result").split())
-        sections = csv.DictWriter(sf, common + ("at_s slot expected piece geometry fixes lane "
+                                  "first_left_cm first_right_cm live_laps replay_laps mixed_laps marks result").split())
+        sections = csv.DictWriter(sf, common + ("at_s slot expected piece geometry fixes lane optical_mm raw_lane "
                                   "location flags speed_mm_s left_cm right_cm first_exit error").split())
         laps = csv.DictWriter(lf, common + ("lap line_s interval_s evidence confirmation_ms "
                               "median_mm_s peak_mm_s fixes max_gap_s "
+                              "start_lane lane min_offset_mm max_offset_mm "
                               "missed_sections observer_s observer_minus_line_ms match").split())
         attempts.writeheader()
         sections.writeheader()

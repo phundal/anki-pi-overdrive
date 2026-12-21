@@ -2,7 +2,7 @@
 import unittest
 
 from overdrive import protocol as w
-from overdrive.track import CurveHistory, Navigator
+from overdrive.track import Circuit, CurveHistory, Navigator, Section
 from tests.test_mapping import SIX, make_map, run, sequence
 from tests.test_race import boundary, code
 
@@ -116,6 +116,42 @@ class FastTrackingTests(unittest.TestCase):
         self.assertEqual(history.snapshot(), [[2, 2, 38, 47]] * 8)
         self.assertTrue(history.matches(2, 2, (35, 50)))
         self.assertFalse(history.matches(1, 2, (35, 50)))
+
+    def clockwise_bends(self, *, speed=971, codes=3, elapsed=.511, turn=(56, 42)):
+        # Big Bang's clockwise oval has two identical 18s after the straight.
+        route = (33, 36, 18, 18, 39, 40, 17, 20, 34)
+        circuit = Circuit(tuple(Section(s.piece, "R" if s.kind == "L" else s.kind)
+                                for s in make_map(route).sections))
+        history = [(51, 43), (51, 42), (52, 42), (51, 43), (52, 42)]
+        nav = Navigator(circuit, staged=True, high_speed=True,
+                        curve_samples=[[2, 3, l, r] for l, r in history])
+        initial = [(at, wheels(52, 42) if frame == boundary(18) else frame)
+                   for at, frame in sequence(route)]
+        run(nav, initial + [(9., code(33, speed=speed))])
+        frames = [(9.05, boundary(33))]
+        for i in range(codes):
+            fix = bytearray(code(36, speed=speed))
+            fix[2] += i
+            frames.append((9.2+i*.15, fix))
+        frames.extend([(9.56, boundary(36)), (10.04, wheels(55, 43)), (10.04+elapsed, wheels(*turn))])
+        self.assertEqual(run(nav, frames), [])
+        return nav
+
+    def test_big_bang_whole_cm_reports_use_the_median_of_paired_distances(self):
+        nav = self.clockwise_bends()
+        self.assertTrue(nav.fast.provisional_curve)
+        self.assertEqual(nav.index, 4)
+        for turn in ((57, 42), (56, 39), (42, 56)):
+            with self.subTest(turn=turn), self.assertRaises(ValueError):
+                self.clockwise_bends(turn=turn)
+
+    def test_below_800_requires_full_straight_and_close_independent_speed(self):
+        def approach(codes=3, elapsed=.57):
+            return self.clockwise_bends(speed=793, codes=codes, elapsed=elapsed, turn=(55, 41))
+        self.assertTrue(approach().fast.provisional_curve)
+        for codes, elapsed in ((2, .57), (3, .52), (3, .61)):
+            with self.subTest(codes=codes, elapsed=elapsed), self.assertRaises(ValueError):
+                approach(codes, elapsed)
 
     def silent_return(self, *, third=2, approach=(34, 34), turn=(37, 49)):
         middle = bytearray(code(40, speed=886))

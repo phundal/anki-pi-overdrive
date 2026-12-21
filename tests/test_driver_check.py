@@ -68,6 +68,17 @@ class DriverMeasurementTests(unittest.TestCase):
         s = trial.drivers["a"]
         self.assertEqual((s.brakes, s.lanes, s.lane_matches), (0, 2, 1))
 
+    def test_lane_tap_is_not_confirmed_by_boundary_jitter(self):
+        trial = DriverCheck([("a", "P1")], 0)
+        trial.record(0, "a", "armed", "yes")
+        trial.record(.1, "a", "rx", position(1).hex())
+        trial.record(.2, "a", "tx", wire.lane_change(2).hex())
+        boundary = wire.packet(0x27, struct.pack("<BBfHB", 24, 40, 0., 300, 0))
+        trial.record(.3, "a", "rx", boundary.hex())
+        self.assertEqual(trial.drivers["a"].lane_matches, 0)
+        trial.record(.4, "a", "rx", position(2).hex())
+        self.assertEqual(trial.drivers["a"].lane_matches, 1)
+
     def test_incomplete_recording_and_duplicate_tags(self):
         with self.assertRaises(ValueError):
             DriverCheck([("a", "P1"), ("a", "P2")], 0)

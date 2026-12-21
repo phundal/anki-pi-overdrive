@@ -5,14 +5,13 @@ import csv
 import json
 import logging
 import platform
-import struct
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from statistics import median
 from time import monotonic
 
-from .protocol import LANES, MAX_SPEED, STOP, Telemetry, frames, packet
+from .protocol import MAX_SPEED, STOP, LateralPosition, Telemetry, frames, packet, requested_lane
 
 
 class Recorder:
@@ -87,6 +86,9 @@ class Stats:
             self.at_limit = False
         elif event == "armed":
             self.armed = value == "yes"
+            self.pending_lane = None
+            if self.armed:
+                self.telemetry.lateral = LateralPosition()
         elif event == "triggers":
             self.trigger_changes += 1
         elif event == "turbo" and value == "start":
@@ -105,7 +107,7 @@ class Stats:
                 self.telemetry.feed(packet(op, body), when)
                 if self.telemetry.reports != prior:
                     self.track_gap(when)
-                    if self.pending_lane is not None and self.telemetry.lane == self.pending_lane:
+                    if self.pending_lane is not None and self.telemetry.tracked_lane == self.pending_lane:
                         self.lane_matches += 1
                         self.pending_lane = None
                     if self.at_limit:
@@ -131,11 +133,8 @@ class Stats:
                         self.moving_from = None
                 elif op == 0x25:
                     self.lanes += 1
-                    self.pending_lane = None
-                    if len(data) >= 8:
-                        offset = struct.unpack_from("<f", data, 4)[0]
-                        if offset in LANES:
-                            self.pending_lane = LANES.index(offset)
+                    self.pending_lane = requested_lane(data)
+                    self.telemetry.lateral.request(self.pending_lane, when)
 
 
 class DriverCheck:

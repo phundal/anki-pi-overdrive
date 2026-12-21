@@ -116,6 +116,8 @@ class SpeedTests(unittest.TestCase):
             rows = [row for row in csv.DictReader(f) if row["lap"]]
         self.assertEqual([int(row["target_mm_s"]) for row in rows], list(wire.TEST_SPEEDS))
         self.assertEqual(float(rows[11]["median_mm_s"]), 760)
+        self.assertEqual((rows[11]["start_lane"], rows[11]["lane"]), ("2", "2"))
+        self.assertEqual((rows[11]["min_offset_mm"], rows[11]["max_offset_mm"]), ("-22.5", "-22.5"))
         self.assertEqual(wire.speed(1500), wire.speed(800))
 
     def test_loss_records_partial_separately_and_preserves_earlier_results(self):
@@ -255,15 +257,76 @@ class SpeedTests(unittest.TestCase):
         cold, = self.log.replay(self.root/"cold.csv").values()
         self.assertEqual(len(cold.trials[-1].passes), 1)
 
-    def test_no_promotion_without_writer_or_on_lane_change(self):
+    def test_no_promotion_without_writer_or_on_nonadjacent_jump(self):
         self.start()
         self.lap(write=False)
         self.assertIn("speed command", self.save()["result"])
         self.start()
         self.written()
         self.frame(code(33))
-        self.frame(code(33, lane=2))
+        self.frame(code(33, lane=3))
         self.assertIn("lane", self.save()["result"])
+
+    def change_lane(self, lane):
+        self.frame(code(33, lane=lane, speed=650))
+        self.assertIsNotNone(self.d.telemetry.lateral.pending)
+        self.frame(boundary(33))
+        for piece in SIX[1:]:
+            self.frame(code(piece, lane=lane, speed=650) + boundary(piece))
+        self.assertEqual(self.r.entries[1].lane, lane)
+        self.frame(code(33, lane=lane, speed=650))
+
+    def test_confirmed_adjacent_drift_repeats_step_then_scores_clean_lap(self):
+        self.start()
+        self.written()
+        self.frame(code(33, speed=650))
+        self.change_lane(2)
+        self.assertTrue(self.d.armed)
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (650, 0))
+        self.assertIn("Repeat", self.r.hint(self.p))
+        self.assertFalse(self.r.entries[1].course.fast.curves.snapshot())
+        for piece in SIX:
+            self.frame(code(piece, lane=2, speed=655) + boundary(piece))
+        self.frame(code(33, lane=2, speed=655))
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (700, 1))
+        self.c.stop_all()
+        run = self.save()
+        lap, = run["laps"]
+        repeat, = run["repeats"]
+        self.assertEqual((repeat["start_lane"], repeat["lane"]), (2, 3))
+        self.assertFalse(near_target(repeat))
+        self.assertEqual((lap["lane"], lap["median_mm_s"]), (3, 655))
+        self.assertTrue(all(row[0] == 3 for row in lap["curves_cm"]))
+        replay, = self.log.replay(self.root/"drift.csv").values()
+        self.assertEqual(replay.trials[0].mixed_laps, 1)
+        self.assertEqual(replay.trials[0].attempt()["mixed_laps"], 1)
+        clean, = replay.trials[0].lap_rows()
+        self.assertAlmostEqual(clean["interval_s"], 1.6)
+        self.assertIn("Live 1 · replay 1", replay.summary())
+        self.assertEqual(len(replay.passes), 1)
+
+    def test_a_second_drift_at_the_same_speed_stops(self):
+        self.start()
+        self.written()
+        self.frame(code(33, speed=650))
+        self.change_lane(2)
+        self.change_lane(1)
+        run = self.save()
+        self.assertIn("unstable", run["result"])
+        self.assertEqual(run["laps"], [])
+        self.assertEqual(run["interrupted"]["target_mm_s"], 650)
+
+    def test_one_outlier_does_not_change_lanes(self):
+        self.start()
+        self.written()
+        self.frame(code(33, speed=650))
+        self.frame(code(33, lane=2, speed=650))
+        self.lap(write=False)
+        self.assertEqual(self.d.target, 700)
+        self.c.stop_all()
+        lap, = self.save()["laps"]
+        self.assertEqual((lap["min_offset_mm"], lap["max_offset_mm"]), (-22.5, 22.5))
+        self.assertEqual(lap["lane"], 2)
 
     def test_disconnect_and_deadlines_stop_motion(self):
         self.start()

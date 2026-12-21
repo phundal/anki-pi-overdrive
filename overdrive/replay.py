@@ -92,9 +92,11 @@ class Replay:
             else:
                 self.trials[-1].interrupted = row
             return
-        if event == "tx" and self.run and self.trials[-1].ceiling:
+        if event == "tx" and self.run:
             for op, data in w.frames(bytes.fromhex(value)):
-                if op == 0x24:
+                if op == 0x25:
+                    self.telemetry.lateral.request(w.requested_lane(data), now)
+                if op == 0x24 and self.trials[-1].ceiling:
                     self.trials[-1].active_target = int.from_bytes(data[:2], "little")
             return
         if event in ("observed", "detected", "trial_end") and self.trials:
@@ -114,6 +116,7 @@ class Replay:
                 self.name = value
                 self.telemetry = w.Telemetry()
             if event == "armed" and value == "yes":
+                self.telemetry.lateral = w.LateralPosition()
                 self.starts += 1
                 self.trials.append(Trial(now, self.name, self.phase or "Drive", *self.plan))
                 self.plan = (0, 0, 0)
@@ -158,6 +161,9 @@ class Replay:
                     # accepted by the live detector for a provisional exit.
                     sample["geometry"] = expected.kind
                 if cross:
+                    if trial.ceiling and cross.mixed_lane:
+                        trial.mixed_lines.append(cross.at)
+                        continue
                     self.track = self.run.circuit
                     trial.layout = self.track.description
                     if self.run.park:

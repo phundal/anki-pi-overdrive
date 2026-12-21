@@ -236,12 +236,18 @@ class Calibration(Race):
                 if (len(self.entries) > 1 and nav.index is None and not nav.seeking
                         and t.piece not in (w.APPROACH, w.LINE)):
                     raise ValueError("Begin the test on the start straight.")
+                lane = t.lane if len(self.entries) > 1 else t.tracked_lane
+                if self.test and e.lane is not None and abs(t.lane-e.lane) > 1:
+                    raise ValueError("Unexpected jump across multiple lanes.")
                 if e.lane is None:
-                    e.lane = t.lane
+                    e.lane = lane
                 if any(other is not e and other.lane == t.lane for other in self.entries.values()):
                     raise ValueError("Shared lane. Separate the vehicles.")
-                if e.lane != t.lane and (self.test or len(self.entries) > 1):
-                    raise ValueError("Vehicle left its assigned lane.")
+                if e.lane != lane:
+                    if len(self.entries) > 1:
+                        raise ValueError("Vehicle left its assigned lane.")
+                    self.c.trace(d.vehicle.tag, "lane_change", f"{e.lane+1} {lane+1}")
+                    e.lane = lane
                 e.last_fix = now
             crossing = nav.transition(t) if boundary else nav.position(t)
         except ValueError as exc:
@@ -251,6 +257,18 @@ class Calibration(Race):
             return
         if self.test and (d.test_written != self.test.target or not self.test.speeds):
             self.c.stop_all("No position evidence after the speed command. Check the link.")
+            return
+        if self.test and crossing.mixed_lane:
+            repeats = self.test.data["repeats"]
+            if repeats and repeats[-1]["target_mm_s"] == self.test.target:
+                self.c.stop_all("Lane unstable on the repeat lap. Check the track.")
+                return
+            row = self.test.sample(now)
+            repeats.append(row)
+            self.c.trace(d.vehicle.tag, "speed_repeat", json.dumps(row))
+            self.last_line[p.number] = crossing.at
+            # Keep the same command active and discard the mixed lap's samples.
+            self.test.advance(now, repeat=True)
             return
         e.laps += 1
         e.recovered += int(crossing.evidence != "optical")
@@ -351,7 +369,9 @@ class Calibration(Race):
             if self.phase == "Test setup":
                 return "Start run begins motion at 650 mm/s. Watch the car. Space, Options or L2 stops the test."
             if self.phase == "Sampling" and self.test:
-                return (f"Target {self.test.target} mm/s    ·    {len(self.test.rows)} verified laps    ·    "
+                repeats = self.test.data["repeats"]
+                label = "Repeat after drift" if repeats and repeats[-1]["target_mm_s"] == self.test.target else "Target"
+                return (f"{label} {self.test.target} mm/s    ·    {len(self.test.rows)} verified laps    ·    "
                         "Space, Options or L2 to stop")
             if self.phase == "Complete":
                 return f"Completed the {self.ceiling} mm/s lap. Check the car stopped. New test shows its profile."
