@@ -18,6 +18,8 @@ CRAWL_SPEED = 180
 RECOVERY_AFTER = 1.5
 RECOVERY_GRACE = 0.5
 LANE_AGE = 0.8
+CONNECT_TIMEOUT = 8.0
+SETUP_TIMEOUT = 12.0
 
 
 class Drive:
@@ -93,7 +95,7 @@ class Drive:
             elif t.reports != previous:
                 fix = prior_fix if prior_fix >= self.started else 0
                 if (self.target or self.recovering) and self.position_expired(now, fix):
-                    self._position_fault()
+                    self._position_fault(fix)
                     continue
                 if self.on_position:
                     self.on_position(t)
@@ -133,11 +135,20 @@ class Drive:
                 and t.last_position >= self.started and 0 < now-t.last_position < POSITION_TIMEOUT):
             self.progress_fix = t.last_position
 
-    def _position_fault(self):
-        message = "No position reports. Check the track and vehicle."
+    def position_message(self, fix):
         if self.recovering:
-            message = "No position after slow recovery. Check track and reader."
-        (self.on_position_timeout or self.fault)(message)
+            return "No position after slow recovery. Check track and reader."
+        if not self.automatic:
+            return "No position reports. Check the track and vehicle."
+        if fix:
+            issue = f"No position reports for {POSITION_TIMEOUT:g}s."
+        else:
+            issue = f"No first track code in {POSITION_TIMEOUT+self.first_fix_grace:g}s."
+        tip = "Low battery. Recharge." if self.telemetry.battery_low else "Check reader and placement."
+        return f"{self.vehicle.name} · {issue} {tip}"
+
+    def _position_fault(self, fix):
+        (self.on_position_timeout or self.fault)(self.position_message(fix))
 
     def check_position(self, now):
         if not self.armed or not (self.target or self.recovering):
@@ -145,7 +156,7 @@ class Drive:
         t = self.telemetry
         fix = t.last_position if t.last_position >= self.started else 0
         if self.position_expired(now, fix):
-            self._position_fault()
+            self._position_fault(fix)
         elif (fix and self.progress_fix == fix and not self.recovering and t.on_track is True
               and now-fix >= RECOVERY_AFTER):
             # The deadline is anchored to the last optical code. Neither pings
@@ -156,12 +167,15 @@ class Drive:
             self._report("recovering", "mapped wheel exit, seeking next optical code")
 
     def _disconnect(self, _):
+        if self.lost:
+            return
         self.lost = True
         self._version.set()
         self.changed.set()
         if not self.closing:
             self._report("lost", "disconnect")
-            self.fault(f"{self.vehicle.name} disconnected. Check its physical position.")
+            tip = "Low battery. Recharge first." if self.telemetry.battery_low else "Wake and rescan."
+            self.fault(f"{self.vehicle.name} disconnected. Verify it stopped. {tip}")
 
     async def _send(self, data: bytes):
         async with asyncio.timeout(0.6):
@@ -357,16 +371,20 @@ class Drive:
                 if self.closing:
                     return
                 self._client = client_factory(self.vehicle.device, disconnected_callback=self._disconnect)
-                async with asyncio.timeout(12):
+                async with asyncio.timeout(SETUP_TIMEOUT):
                     await self._client.connect()
                     if not self.closing:
                         await self._prepare()
             await self._drive()
         except Exception as exc:
             self.error = str(exc) or type(exc).__name__
+            if isinstance(exc, TimeoutError) and not self.ready:
+                self.error = "Bluetooth setup timed out. Wake the car off its charger and press S to find cars again."
             LOG.warning("%s: %s", self.vehicle.tag, self.error)
-            if not self.closing:
-                if not self.lost and self.ready:
+            # The disconnect callback already stopped everyone. Preserve the
+            # original phase, battery warning and recovery advice on screen.
+            if not self.closing and not self.lost:
+                if self.ready:
                     self._report("lost", self.error)
                 self.fault(self.vehicle.name + " · " + self.error)
         finally:

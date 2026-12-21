@@ -10,7 +10,7 @@ from time import monotonic
 
 from . import discovery, simulator
 from .calibration import Calibration
-from .drive import Drive
+from .drive import CONNECT_TIMEOUT, Drive
 from .protocol import DEFAULT_LIMIT
 from .race import Race
 from .saved_track import TrackStore, encode
@@ -201,10 +201,11 @@ class Console:
         return next((p for p in self.players if p.drive and p.drive.vehicle.key == vehicle.key), None)
 
     def stop_all(self, reason=None):
-        if self.trace and self.mapper.phase == "Scanning":
+        if self.mapper.phase == "Scanning":
             scout = self.players[self.mapper.scout - 1]
-            if scout.drive:
+            if self.trace and scout.drive:
                 self.trace(scout.drive.vehicle.tag, "trial_end", reason or "Scan stopped by operator.")
+            reason = "Track scan · " + (reason or "Stopped by operator.")
         if self.calibrate:
             reason = reason or "Test stopped. Check all vehicles before starting again."
             self.race.cancel(reason)
@@ -291,7 +292,9 @@ class Console:
                 factory = partial(factory, lane=(1, 2, 0, 3)[player.number - 1])
         else:
             from bleak import BleakClient
-            factory = BleakClient
+            # Let Core Bluetooth cancel a pending connection before the outer
+            # setup watchdog fires. Bleak's default is longer than that limit.
+            factory = partial(BleakClient, timeout=CONNECT_TIMEOUT)
         drive = Drive(vehicle, self.stop_all, self.trace if self.race else self.drive_event,
                       speed_limit=self.speed_limit)
         drive.on_position = lambda t: self.mapper.position(player, t)

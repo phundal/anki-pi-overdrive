@@ -88,10 +88,13 @@ class Trial:
 
     def summary(self, number):
         a = self.attempt()
-        plan = (f"requested {self.target} lap{'s' if self.target != 1 else ''} at {self.speed} mm/s"
-                if self.target else "track scan")
+        plan = "Quick Lineup" if self.phase == "Quick lineup" else "track scan"
+        if self.target:
+            plan = f"requested {self.target} lap{'s' if self.target != 1 else ''} at {self.speed} mm/s"
+        fixes = "1 fix" if self.fixes == 1 else f"{self.fixes} fixes"
+        exits = "1 boundary" if a["boundaries"] == 1 else f"{a['boundaries']} boundaries"
         lines = [f"Trial {number} · {self.name} · {plan} · started {self.start:.3f}s",
-                 f"  {a['fixes']} fixes · {a['boundaries']} boundaries · {a['result']}"]
+                 f"  {fixes} · {exits} · {a['result']}"]
         if self.target:
             lines.append(f"  Live {self.live} · replay {len(self.passes)}")
         if self.layout:

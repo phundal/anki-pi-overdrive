@@ -114,6 +114,12 @@ def review(view, c):
         from .map_view import draw_map
         draw_map(s, pg.Rect(829,182,390,225), r.track.tiles)
     else:
+        battery = cars[0].drive.telemetry
+        voltage = f"{battery.mv/1000:.2f} V" if battery.mv is not None else "Unknown"
+        tag(s, f"BATTERY   {voltage}", 441, 297, AMBER if battery.battery_low else MUTED)
+        if battery.battery_low:
+            text(s, "Low battery reported", 440, 332, 20, AMBER, "bold")
+            text(s, "Recharge or choose a charged scout.", 440, 363, 18, TEXT)
         tag(s, "BEFORE MOVING", 862, 208, AMBER)
         lines = ["Only the scout on the track.", "Place it just before the stripe.",
                  "It will stop after the scan."]

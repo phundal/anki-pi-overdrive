@@ -106,6 +106,7 @@ class Telemetry:
     charging: bool | None = None
     battery_low: bool = False
     on_track: bool | None = None
+    last_track_status: float = 0.0
     last_rx: float = 0.0
     last_position: float = 0.0
     last_speed: float = 0.0
@@ -151,6 +152,7 @@ class Telemetry:
                 # the tile just left, in cm. Shorter reports have no odometry.
                 self.wheels = (body[14], body[15]) if len(body) == 16 else None
             elif op == 0x3F and len(body) >= 4:
+                self.last_track_status = now
                 self.on_track, self.charging = bool(body[0] & 1), bool(body[1] & 1)
                 self.battery_low = bool(body[2] & 1)
                 if not self.on_track:

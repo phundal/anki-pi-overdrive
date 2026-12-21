@@ -106,7 +106,7 @@ class Race:
         if self.phase == "Quick lineup":
             # Falling back must never turn a failed approach into more motion.
             self.quick = False
-            message += " Formation Lap selected. Restage and ready up again."
+            message = f"Quick Lineup · {message} Formation Lap selected."
         self.c.stop_all(message)
 
     def request_scan(self, p):
@@ -196,10 +196,7 @@ class Race:
     def check_quick_position(self, p, entry, now):
         d = p.drive
         if d.position_expired(now, entry.last_fix):
-            if entry.last_fix:
-                message = "No recent optical position."
-            else:
-                message = f"No first track code in {POSITION_TIMEOUT+d.first_fix_grace:.1f}s."
+            message = d.position_message(entry.last_fix)
         elif now - (entry.course.last_exit or d.started or self.since) > 6:
             message = "No piece boundary for 6s."
         else:
@@ -249,12 +246,15 @@ class Race:
             now = t.last_transition if boundary else t.last_position
             if not self.check_quick_position(p, entry, now):
                 return
-            if not entry.last_fix and boundary:
+            if not entry.last_fix and boundary and nav.last_exit is None:
                 try:
                     kind = wheel_kind(t.wheels)
                 except ValueError:
                     kind = None
-                if kind in ("L", "R", "S") and any(s.kind == kind for s in self.track.sections):
+                # Guardian can leave a short section before reading a code.
+                # A fresh on-track status corroborates motion, never a stripe.
+                short = kind in ("A", "F") and t.last_track_status >= p.drive.started
+                if (short or kind in ("L", "R", "S")) and any(s.kind == kind for s in self.track.sections):
                     p.drive.extend_first_fix(now)
         elif not boundary:
             if automatic and t.last_position - (entry.last_fix or self.since) > POSITION_TIMEOUT:

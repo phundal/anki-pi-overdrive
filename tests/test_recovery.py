@@ -94,6 +94,97 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self.d.armed, "Initial grace must not extend later gaps")
         self.assertFalse(self.r.quick)
 
+    def guardian_start(self):
+        # Recorded intervals relative to Guardian's 180 mm/s request.
+        self.send(bytes.fromhex("053f00000000"))
+        self.c.command(self.p, "confirm")
+        self.advance(.26)
+        self.advance(.796)
+        self.send(bytes.fromhex("053f01000000"))
+        self.advance(.390)
+        self.send(bytes.fromhex("1129000000000000ffff0000090024001313"))
+        self.advance(.661)
+        self.send(bytes.fromhex("053f01000100"))
+        self.advance(.16)
+
+    def test_guardian_short_exit_buys_time_but_never_locates_the_stripe(self):
+        self.guardian_start()
+        self.assertEqual(self.r.phase, "Quick lineup")
+        self.assertEqual(self.d.target, CRAWL_SPEED)
+        self.assertIsNone(self.r.entries[1].course.index)
+        self.assertFalse(self.r.entries[1].arrived)
+        self.assertEqual(self.r.entries[1].laps, 0)
+        self.advance(.22)
+        self.send(code(17))
+        self.assertTrue(self.d.armed)
+        self.assertEqual(self.d.target, 300)
+        self.assertEqual(self.r.entries[1].laps, 0)
+
+    def test_guardian_no_code_stops_with_battery_advice_and_fallback(self):
+        self.guardian_start()
+        self.advance(.50)
+        self.assertFalse(self.d.armed)
+        self.assertFalse(self.r.quick)
+        self.assertTrue(self.d.need_stop)
+        self.assertIn("Quick Lineup", self.c.message)
+        self.assertIn("2.5s", self.c.message)
+        self.assertIn("Low battery", self.c.message)
+        self.assertIn("Formation Lap", self.c.message)
+        replay = Replay(track=make_map())
+        for at, _, event, value in self.rows:
+            replay.receive(at, event, value)
+        self.assertIn("Quick Lineup", replay.summary())
+        self.assertIn("0 fixes · 1 boundary", replay.summary())
+        self.assertIn("Low battery", replay.summary())
+        self.assertNotIn("track scan", replay.summary())
+
+    def test_short_exit_cannot_use_old_on_track_flag_or_extend_a_scan(self):
+        self.quick()
+        self.advance(1.18)
+        self.send(boundary(33))
+        self.assertFalse(self.d.first_fix_grace)
+        self.advance(.84)
+        self.assertFalse(self.d.armed)
+        self.d.need_stop = False
+        self.p.sample(0, 0, self.now)
+        self.c.command(self.p, "map")
+        self.c.command(self.p, "confirm")
+        self.advance(.75)
+        self.send(bytes.fromhex("053f01000000"))
+        self.advance(.4)
+        self.send(boundary(33))
+        self.advance(.88)
+        self.assertFalse(self.d.armed)
+        self.assertIn("Track scan", self.c.message)
+        self.assertIn("No first track code", self.c.message)
+        self.assertEqual(self.r.track, make_map())
+
+    def test_guardian_disconnected_scan_preserves_map_and_failure(self):
+        self.send(bytes.fromhex("053f01000100"))
+        self.c.command(self.p, "map")
+        self.c.command(self.p, "confirm")
+        for packet in ("10270421000000003d0107ffff00002c01", "1129000000000000ffff000000004e001716",
+                       "1027081100000000340107ffff00002c01", "1027091100000000500107ffff00002c01",
+                       "1129000000000000ffff0000ff001d002328", "1027081200000000260107ffff00002c01",
+                       "1027091200000000360107ffff00002c01", "1129000000000000ffff0000ff0000002329",
+                       "10270c2800000000280107ffff00002c01"):
+            self.advance(.3)
+            self.send(bytes.fromhex(packet))
+        self.assertEqual(self.d.telemetry.reports, 6)
+        self.assertEqual(self.d.telemetry.transitions, 3)
+        self.assertEqual(self.r.phase, "Scanning")
+        self.d._disconnect(None)
+        self.d._disconnect(None)
+        self.assertFalse(self.d.armed)
+        self.assertFalse(self.c.new_scan)
+        self.assertEqual(self.r.track, make_map())
+        self.assertIn("Track scan", self.c.message)
+        self.assertIn("disconnected", self.c.message)
+        self.assertIn("Low battery", self.c.message)
+        self.assertEqual([v for _,_,e,v in self.rows if e == "trial_end"],
+                         [self.c.message.removeprefix("Track scan · ")])
+        self.assertEqual(sum(e == "lost" for _,_,e,_ in self.rows), 1)
+
     def test_quick_can_bridge_one_mapped_tile_but_never_an_unread_stripe(self):
         self.quick()
         self.send(code(40))

@@ -199,6 +199,7 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         self.c.poll()
         self.assertIsNone(p2.drive)
         self.assertTrue(self.c.warning)
+        self.assertIn("disconnected. Verify it stopped.", self.c.message)
 
     async def test_reports_compare_selected_target_with_vehicle_readings(self):
         def position(speed):
@@ -209,6 +210,8 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
             with Recorder(path, True) as trace:
                 Console(True, trace, speed_limit=800)
                 trace("car", "claim", "P1 Dynamo")
+                trace("car", "rx", "053f01000100")
+                trace("car", "rx", "053f01000100")
                 trace("car", "tx", wire.speed(300).hex())
                 trace("car", "rx", position(304).hex())
                 trace("car", "tx", wire.speed(800).hex())
@@ -216,6 +219,7 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
                 trace("car", "tx", wire.STOP.hex())
                 trace("car", "rx", position(0).hex())
             report = summarize(path)
+            self.assertEqual(report.count("Low battery reported by vehicle"), 1)
             self.assertIn("Full throttle target 800 mm/s", report)
             self.assertIn("median reported speed 795 mm/s (2 position reports)", report)
             self.assertIn("peak 810 mm/s", report)

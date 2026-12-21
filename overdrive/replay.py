@@ -52,9 +52,9 @@ class Replay:
             self.trials[-1].outcome = "map accepted"
             return
         if event == "warning" and self.trials:
-            # Legacy scans wrote a global warning just after disarming.
+            # Earlier lineup and scan logs put the reason just after disarming.
             trial = self.trials[-1]
-            if (trial.phase == "Scanning" and trial.end is not None and not trial.outcome
+            if (trial.phase in ("Scanning", "Quick lineup") and trial.end is not None and not trial.outcome
                     and 0 <= now - trial.end <= .1):
                 trial.outcome = value
             return
@@ -153,9 +153,10 @@ class Replay:
             lines.append("No complete, verified map from this capture.")
         lines.extend(f"  Review  {msg}" for msg in self.reviews)
         for i, trial in enumerate(self.trials, 1):
-            if trial.target or trial.phase == "Scanning":
+            if trial.target or trial.phase in ("Scanning", "Quick lineup"):
                 lines.extend(trial.summary(i))
-                lines.extend(slot_summary(trial))
+                if trial.phase != "Quick lineup":
+                    lines.extend(slot_summary(trial))
         return "\n".join(lines)
 
 

@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from overdrive import discovery, protocol
 from overdrive.console import Console
+from overdrive.drive import CONNECT_TIMEOUT, SETUP_TIMEOUT
 from overdrive.simulator import Simulator
 
 
@@ -45,8 +46,10 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         c.choose(c.focus)
         self.assertIsNone(c.focus.drive)
         p = c.attach("DualShock 4")
-        def make_client(ble_device, **kwargs):
+        def make_client(ble_device, *, timeout, **kwargs):
             self.assertIs(ble_device, device)
+            self.assertEqual(timeout, CONNECT_TIMEOUT)
+            self.assertLess(timeout, SETUP_TIMEOUT)
             return Simulator(1, **kwargs)
         with patch("bleak.BleakClient", side_effect=make_client) as mock:
             c.choose(p)
@@ -64,3 +67,21 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(c.scanner)
         self.assertTrue(c.warning)
         self.assertIn("Radio off", c.message)
+
+    async def test_connection_timeout_explains_rescan_before_any_write(self):
+        class Unreachable(Simulator):
+            async def connect(self):
+                raise TimeoutError
+
+        c = Console()
+        p = c.attach("Pad")
+        c.cars = [discovery.Vehicle("abc", 8, object())]
+        client = Unreachable(1, disconnected_callback=None)
+        with patch("bleak.BleakClient", return_value=client), self.assertLogs("overdrive", level="WARNING"):
+            c.choose(p)
+            await p.task
+        c.poll()
+        self.assertFalse(client.written)
+        self.assertIsNone(p.drive)
+        self.assertIn("Bluetooth setup timed out", c.message)
+        self.assertIn("press S", c.message)

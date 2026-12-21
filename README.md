@@ -38,6 +38,8 @@ For a new layout or a change of direction, choose **Rescan track**. With no save
 
 A cancelled, failed or unconfirmed scan leaves the previous saved map intact. Real cars and the simulator use separate maps under `.trackside/`. In Free drive and Calibration, choose **Track map** while stopped to check the map again. Race displays it in the lobby.
 
+**If the vehicle stops early**, check the phase in Reports. **Quick Lineup** uses the confirmed map to find the start. **Track scan** builds a new map. If the first code is missing, check the reader, direction and placement on the start straight. If a disconnect interrupts a scan, verify the vehicle stopped. If it flagged a low battery, recharge it or use another scout. Wake the vehicle off its charger, press **S** to rediscover it and reconnect before retrying.
+
 ## Choose a driving speed
 
 On **Home → Free drive** or **Home → Race**, choose **Top speed (mm/s)** before opening the session. Click a number or use D-pad left/right. The setting applies to all drivers, including keyboard practice. It carries between these modes until you quit Trackside.

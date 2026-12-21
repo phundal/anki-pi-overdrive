@@ -241,7 +241,11 @@ def summarize(path):
             elif event in ("acquiring", "recovering", "recovered"):
                 warnings.append(f"{last:7.2f}s  {tag}  {event} · {value}")
             if tag:
-                vehicles.setdefault(tag, Stats()).record(last, event, value, speed_limit)
+                stats = vehicles.setdefault(tag, Stats())
+                low = stats.telemetry.battery_low
+                stats.record(last, event, value, speed_limit)
+                if not low and stats.telemetry.battery_low:
+                    warnings.append(f"{last:7.2f}s  {tag}  Low battery reported by vehicle.")
                 if current:
                     current.record(last, tag, event, value)
     if current and current.end is None:
