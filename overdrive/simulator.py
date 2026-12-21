@@ -16,11 +16,11 @@ def fleet():
 
 
 class Simulator:
-    def __init__(self, device, *, disconnected_callback):
+    def __init__(self, device, *, disconnected_callback, lane=1):
         self.index = device
         self.disconnected = disconnected_callback
         self.is_connected = False
-        self.lane = 1
+        self.lane = lane
         self.position = 0.0
         self.velocity = self.target = 0
         self.acceleration = 750

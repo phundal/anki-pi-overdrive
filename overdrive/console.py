@@ -4,10 +4,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from functools import partial
 from time import monotonic
 
 from . import discovery, simulator
 from .drive import Drive
+from .race import Race
 
 LOG = logging.getLogger("overdrive")
 
@@ -29,7 +31,7 @@ class Player:
 
 
 class Console:
-    def __init__(self, demo=False, trace=None, *, pads_only=False):
+    def __init__(self, demo=False, trace=None, *, pads_only=False, race=False, laps=5):
         self.demo = demo
         self.keyboard = demo and not pads_only
         self.trace = trace
@@ -42,6 +44,7 @@ class Console:
         self.message_time = 0
         self.warning = False
         self.scan_complete = False
+        self.race = Race(self, laps) if race else None
         if self.keyboard:
             self.focus.pad = "Keyboard"
         if demo:
@@ -64,8 +67,9 @@ class Console:
         return player
 
     def detach(self, player):
-        if player.drive:
+        if player.drive or (self.race and self.race.entries):
             self.stop_all(f"Player {player.number} unplugged. Check vehicles before re-arming.")
+        if player.drive:
             player.drive.close()
         player.pad = ""
         player.gas = player.brake = 0
@@ -73,11 +77,14 @@ class Console:
     def owner(self, vehicle):
         return next((p for p in self.players if p.drive and p.drive.vehicle.key == vehicle.key), None)
 
-    def stop_all(self, reason="Stopped. Release triggers before re-arming."):
+    def stop_all(self, reason=None):
+        if self.race:
+            self.race.reset()
+            reason = reason or "Race stopped. Check all vehicles before a new formation lap."
         for player in self.players:
             if player.drive:
                 player.drive.stop()
-        self.tell(reason, True)
+        self.tell(reason or "Stopped. Release triggers before re-arming.", True)
 
     def scan(self):
         if self.scanner:
@@ -112,7 +119,9 @@ class Console:
         if self.scanner:
             return
         if player.drive:
-            if not player.drive.armed:
+            if self.race:
+                self.race.confirm(player)
+            elif not player.drive.armed:
                 error = player.drive.arm()
                 self.tell(error or f"Player {player.number} enabled. Use the triggers to drive.", bool(error))
             return
@@ -128,10 +137,14 @@ class Console:
             return
         if self.demo:
             factory = simulator.Simulator
+            if self.race:
+                factory = partial(factory, lane=(1, 2, 0, 3)[player.number - 1])
         else:
             from bleak import BleakClient
             factory = BleakClient
         drive = Drive(vehicle, self.stop_all, self.trace)
+        if self.race:
+            drive.on_position = lambda t: self.race.position(player, t)
         if self.trace:
             self.trace(vehicle.tag, "claim", f"P{player.number} {vehicle.name}")
         player.drive = drive
@@ -150,12 +163,16 @@ class Console:
         elif action == "confirm":
             self.choose(p)
         elif action == "release" and drive:
+            if self.race:
+                self.stop_all("Vehicle released. Ready up again.")
             drive.close()
             self.tell(f"Releasing {drive.vehicle.name}…")
         elif action in ("up", "down") and self.cars and not drive:
             p.cursor = (p.cursor + (1 if action == "down" else -1)) % len(self.cars)
             self.warning = False
         elif action in ("left", "right") and drive:
+            if self.race and self.race.phase != "Racing":
+                return
             error = drive.steer(1 if action == "right" else -1)
             if error:
                 self.tell(error, True)
@@ -170,6 +187,8 @@ class Console:
                 elif not p.drive.error:
                     self.tell("Vehicle released. Select a vehicle or rescan.")
                 p.drive = p.task = None
+        if self.race:
+            self.race.poll()
 
     async def shutdown(self):
         tasks = []

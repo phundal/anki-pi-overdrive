@@ -36,6 +36,8 @@ class Drive:
         self._version = asyncio.Event()
         self._client = None
         self._verified = False
+        self.on_position = None
+        self.automatic = False
 
     def _report(self, kind, value):
         if self.trace:
@@ -44,13 +46,20 @@ class Drive:
     def _notification(self, _, data):
         now = monotonic()
         self._report("rx", bytes(data).hex())
-        self.telemetry.feed(data, now)
-        if self.telemetry.firmware is not None:
-            self._version.set()
-        if self.armed and self.telemetry.charging:
-            self.fault(f"{self.vehicle.name} is on the charger")
-        elif self.armed and self.telemetry.on_track is False and self.target:
-            self.fault(f"{self.vehicle.name} lost the track")
+        # A single BLE notification can contain more than one track code.
+        # A speed reply must never re-trigger an old off-track status.
+        for op, body in wire.frames(data):
+            t = self.telemetry
+            previous = t.reports
+            t.feed(wire.packet(op, body), now)
+            if t.firmware is not None:
+                self._version.set()
+            if self.armed and t.charging:
+                self.fault(f"{self.vehicle.name} is on the charger")
+            elif self.armed and (op == 0x2B or (op == 0x3F and len(body) >= 4)) and not t.on_track:
+                self.fault(f"{self.vehicle.name} lost the track")
+            elif t.reports != previous and self.on_position:
+                self.on_position(t)
 
     def _disconnect(self, _):
         self.lost = True
@@ -102,8 +111,15 @@ class Drive:
         self.throttle, self.brake = throttle, brake
         if not self.armed:
             return
+        if self.automatic:
+            if brake > DEAD_ZONE:
+                self.fault("Formation stopped by brake. Check all vehicles.")
+            return
         demand = max(0.0, min(1.0, (throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
         target = 0 if brake > DEAD_ZONE else 10 * round(wire.MAX_SPEED * demand / 10)
+        self._target(target, now)
+
+    def _target(self, target, now):
         if target and not self.target:
             self.started = now
         if target != self.target:
@@ -113,7 +129,7 @@ class Drive:
             self._report("input", str(target))
             self.changed.set()
 
-    def arm(self) -> str:
+    def arm_error(self) -> str:
         if not self.ready or self.lost or self.closing or self.need_stop:
             return "Wait for the vehicle to be ready."
         if self.telemetry.charging:
@@ -122,13 +138,26 @@ class Drive:
             return "Waiting for a controller reading."
         if max(self.throttle, self.brake) > DEAD_ZONE:
             return "Release both triggers, then arm again."
+        return ""
+
+    def arm(self) -> str:
+        error = self.arm_error()
+        if error:
+            return error
         self.armed = True
         self.label = "Driving"
         self._report("armed", "yes")
         return ""
 
+    def formation_speed(self, speed: int):
+        if not self.armed or not 0 < speed <= 300:
+            raise ValueError("Formation needs an armed vehicle and a low speed.")
+        self.automatic = True
+        self.label = "Formation lap"
+        self._target(speed, monotonic())
+
     def steer(self, direction: int) -> str:
-        if not self.armed or not self.target:
+        if self.automatic or not self.armed or not self.target:
             return "Drive forward before changing lanes."
         if direction not in (-1, 1):
             return "Invalid direction."
@@ -142,6 +171,7 @@ class Drive:
         if self.armed:
             self._report("armed", "no")
         self.armed = False
+        self.automatic = False
         self.last_input = 0.0
         self.target = self.request = 0
         if self.ready:

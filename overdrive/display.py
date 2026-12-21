@@ -203,7 +203,7 @@ class Display:
         t = d.telemetry if d else None
         fresh = t and t.last_position and now - t.last_position < 1.2
         accent = COLORS[p.number-1]
-        measured = t.measured if t and now - t.last_rx < 1.5 and (fresh or t.measured == 0) else None
+        measured = t.measured if t and t.last_speed and now - t.last_speed < 1.5 else None
         if measured:
             self.distance += min(0.1, now-self.previous) * measured * .46
         self.previous = now
@@ -218,6 +218,8 @@ class Display:
                 text(s, line, 442, 238+n*46, 20, MUTED)
         else:
             label = "Not connected" if not d else ("Releasing" if d.closing else d.label)
+            if c.race and d and d.ready and not d.closing:
+                label = c.race.status(p)
             text(s, label, 440, 205, 19, MINT if d and d.armed else AMBER, "bold")
             width = text(s, "—" if measured is None else measured, 437, 235,
                          78, TEXT, "big", limit=200)
@@ -233,10 +235,27 @@ class Display:
             (701,"PIECE", str(t.piece) if fresh else "—")]:
             tag(s, label, x, 445)
             text(s, value, x, 467, 20, TEXT, "bold")
-        tag(s, "LANE POSITION", 839, 125)
+        race = c.race
+        tag(s, race.phase.upper() if race else "LANE POSITION", 839, 125, MINT if race else MUTED)
         text(s, f"{t.reports if t else 0} REPORTS", 1221, 125, 14, MUTED, "mono", right=True)
-        road(s, 839, 165, 382, 326, car, t.lane if fresh else None,
-             self.distance, PAINT[p.cursor%6])
+        if race and (race.phase in ("Countdown", "Finished")
+                     or (race.phase == "Racing" and now - race.since < 1.25)):
+            box(s, 839, 165, 382, 326, "#193736", 10)
+            title, subtitle = "GO", "Take control"
+            if race.phase == "Countdown":
+                title, subtitle = str(race.count()), "Hold at the line"
+            elif race.phase == "Finished":
+                title, subtitle = f"P{race.winner}", "Race winner"
+            for value, center, size, color, style in (
+                    (title, 309, 164, MINT, "big"), (subtitle, 434, 24, TEXT, "bold")):
+                glyph = font(size, style).render(value, True, color)
+                s.blit(glyph, glyph.get_rect(center=(1030, center)))
+        else:
+            lane = t.lane if fresh else None
+            if race and race.phase == "Lineup" and p.number in race.entries:
+                lane = race.entries[p.number].lane
+                tag(s, "LINEUP LANE", 839, 143)
+            road(s, 839, 165, 382, 326, car, lane, self.distance, PAINT[p.cursor%6])
 
     def slots(self, console):
         s = self.canvas
@@ -255,7 +274,9 @@ class Display:
             text(s, d.vehicle.name if d else ("Choose car" if player.pad else "No controller"),
                  x+16, 580, 19, TEXT if player.pad else DIM, "bold", limit=167)
             detail = d.label if d else ("Select with D-pad" if player.pad else "Connect via USB")
-            if d and d.armed:
+            if console.race and d and d.ready:
+                detail = console.race.status(player)
+            elif d and d.armed:
                 detail = f"{d.target} mm/s target"
             text(s, detail, x+16, 610, 16, hue, limit=163)
 
@@ -265,7 +286,11 @@ class Display:
         self.buttons.clear()
         emblem(s)
         text(s, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
-        tag(s, " /  DRIVE TEST", 267, 31)
+        if c.race:
+            tag(s, f" /  {c.race.phase.upper()}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
+                267, 31, MINT)
+        else:
+            tag(s, " /  DRIVE TEST", 267, 31)
         badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
         pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
         tag(s, badge, 762, 33, AMBER if c.demo else MINT)
@@ -280,7 +305,10 @@ class Display:
         box(s, 32, 670, 1216, 58, SUB, 10)
         d = p.drive
         warn = c.warning and (monotonic() - c.message_time < 6 or not d)
-        if warn:
+        if c.race and c.race.phase != "Lobby":
+            warn = c.warning and monotonic() - c.message_time < 2
+            hint = c.message if warn else c.race.hint(p)
+        elif warn:
             hint = c.message
         elif c.scanner:
             hint = "Scanning nearby vehicles…"
@@ -292,6 +320,8 @@ class Display:
             hint = "Stopping and releasing the vehicle…"
         elif d and not d.ready:
             hint = f"{d.label}…"
+        elif c.race and d:
+            hint = c.race.hint(p)
         elif d and d.armed:
             hint = (c.message if "lane change" in c.message and monotonic() - c.message_time < 1
                     else "Driving enabled. Press Space or Options to stop all vehicles.")
@@ -305,6 +335,8 @@ class Display:
         controls = ("Up  Gas     Down  Brake     Left / Right  Lane     Enter  Connect / arm     Backspace  Release"
                     if p.pad == "Keyboard" else
                     "R2  Gas     L2  Brake     D-pad  Lane     Cross  Connect / arm     Circle  Release     Triangle  Scan")
+        if c.race:
+            controls = controls.replace("Connect / arm", "Connect / ready")
         text(s, controls, 34, 751, 18, MUTED)
         text(s, "Esc   Quit", 1246, 751, 18, MUTED, right=True)
         return s

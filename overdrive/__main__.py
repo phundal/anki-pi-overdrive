@@ -36,7 +36,8 @@ async def window(console, fullscreen=False, display=0):
     try:
         pg.display.init()
         pg.font.init()
-        pg.display.set_caption("Trackside  /  " + ("Simulator" if console.demo else "Drive test"))
+        mode = "Race" if console.race else "Drive test"
+        pg.display.set_caption(f"Trackside  /  {mode}" + ("  /  Simulator" if console.demo else ""))
         sizes = pg.display.get_desktop_sizes()
         if display not in range(len(sizes)):
             raise ValueError(f"Choose a display from 0 to {len(sizes)-1}.")
@@ -58,7 +59,6 @@ async def window(console, fullscreen=False, display=0):
         running = True
         while running:
             start = monotonic()
-            console.poll()
             events = pg.event.get()
             # SDL's event pump refreshes the axes. Sample them before deciding
             # whether a Cross press is eligible to arm this frame.
@@ -88,6 +88,7 @@ async def window(console, fullscreen=False, display=0):
 
             if not running:
                 break
+            console.poll()
             frame = view.draw(console)
             viewport = frame.get_rect().fit(screen.get_rect())
             screen.fill(BG)
@@ -112,12 +113,16 @@ def main():
     parser = argparse.ArgumentParser(prog="Trackside", description="Trackside · Overdrive vehicle diagnostics")
     parser.add_argument("--demo", action="store_true", help="use simulated vehicles only, keyboard in P1")
     parser.add_argument("--pads-only", action="store_true", help="free P1 for a controller in demo mode")
+    parser.add_argument("--race", action="store_true", help="run an automatic formation lap and line start")
+    parser.add_argument("--laps", type=int, default=5, help="number of scored laps in race mode (default 5)")
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")
     parser.add_argument("--log", type=Path, help="new CSV file for a drive test (default for live tests: logs/)")
     parser.add_argument("--report", type=Path, help="summarize a saved drive test without using Bluetooth")
     parser.add_argument("--fullscreen", action="store_true", help="open full screen")
     parser.add_argument("--display", type=int, default=0, help="screen number, starting at 0")
     args = parser.parse_args()
+    if args.laps < 1:
+        parser.error("Choose at least one scored lap.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         if args.report:
@@ -127,7 +132,7 @@ def main():
             return asyncio.run(list_vehicles(args.demo))
         context = Recorder(args.log, args.demo) if args.log or not args.demo else nullcontext()
         with context as trace:
-            console = Console(args.demo, trace, pads_only=args.pads_only)
+            console = Console(args.demo, trace, pads_only=args.pads_only, race=args.race, laps=args.laps)
             return asyncio.run(window(console, args.fullscreen, args.display))
     except KeyboardInterrupt:
         return 130

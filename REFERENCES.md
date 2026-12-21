@@ -20,6 +20,12 @@ The program records incoming (`rx`) and outgoing (`tx`) packets as hexadecimal t
 
 The report counts zero-speed writes during setup and shutdown as well as braking. The gap metric measures intervals between position reports while positive speed has been requested. It includes time to the first reading and time from the last reading to a stop. The logs remain local and include the short vehicle tag, player number, input changes, packet contents and faults.
 
+## Race starts
+
+The supported oval uses the order of the two printed codes described in [Overdrive Arena’s track model](https://github.com/Leicas/overdrive-arena/blob/main/anki/track.py). In the expected direction, piece 34 marks the approach and piece 33 marks the line. The initial line reading anchors the circuit. A valid return needs two curves, an opposite straight, two more curves and a 34 → 33 crossing. Regular extensions are allowed on the straights. Identical adjacent curve IDs require a transition report between them. Repeated location reports alone cannot advance the turn count.
+
+Formation requests 300 mm/s, reducing to 180 mm/s on the final approach. These starting values need physical calibration. Each vehicle stops separately at its return to the line. Formation times out after 45 seconds and the two-second position watchdog remains active. The race starts only after every entry is stationary at the line and the countdown completes. A physical driver must check alignment because optical samples can cease when a car stops. Throttle during countdown cancels the countdown. The first departure and the formation lap have no effect on scored laps.
+
 ## Runtime and hardware
 
 - [Bleak on macOS](https://bleak.readthedocs.io/en/stable/backends/macos.html) explains Core Bluetooth identifiers. [Troubleshooting](https://bleak.readthedocs.io/en/stable/troubleshooting.html) covers permissions, early Monterey and the need for a single running event loop.

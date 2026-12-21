@@ -17,6 +17,9 @@ MODELS = {
 TRUCKS = {15, 16, 17}
 MAX_SPEED = 500  # mm/s. Limit for initial low-speed tests.
 LANES = (-67.5, -22.5, 22.5, 67.5)
+CURVES = frozenset((17, 18, 20, 23, 24, 27))
+STRAIGHTS = frozenset((36, 39, 40, 48, 51))
+APPROACH, LINE = 34, 33
 
 
 def packet(op: int, payload: bytes = b"") -> bytes:
@@ -72,13 +75,13 @@ def optical_offset(piece: int, location: int, flags: int) -> float | None:
     A straight has 16 rows of 3 codes. Curves have longer outer rows.
     Start/finish halves have 2 and 1 codes per row respectively.
     """
-    if piece in (17, 18, 20, 23, 24, 27):
+    if piece in CURVES:
         if location >= 38:
             return None
         row = location // 2 if location < 20 else 10 + (location - 20) // 3
-    elif piece in (36, 39, 40, 48, 51):
+    elif piece in STRAIGHTS:
         row = location // 3
-    elif piece in (33, 34):
+    elif piece in (LINE, APPROACH):
         row = location // (piece - 32)
     else:
         return None
@@ -100,6 +103,9 @@ class Telemetry:
     on_track: bool | None = None
     last_rx: float = 0.0
     last_position: float = 0.0
+    last_speed: float = 0.0
+    last_motion: float = 0.0
+    transitions: int = 0
     reports: int = 0
 
     @property
@@ -119,10 +125,18 @@ class Telemetry:
                 )
                 self.optical = optical_offset(self.piece, self.location, body[8]) if len(body) > 8 else None
                 self.last_position = now
+                self.last_speed = now
+                if self.measured:
+                    self.last_motion = now
                 self.on_track = True
                 self.reports += 1
             elif op == 0x36 and len(body) >= 6:
                 self.measured = struct.unpack_from("<H", body, 4)[0]
+                self.last_speed = now
+                if self.measured:
+                    self.last_motion = now
+            elif op == 0x29 and len(body) >= 2:
+                self.transitions += 1
             elif op == 0x3F and len(body) >= 4:
                 self.on_track, self.charging = bool(body[0] & 1), bool(body[1] & 1)
                 if not self.on_track:
