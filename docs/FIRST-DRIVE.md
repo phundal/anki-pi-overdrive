@@ -8,8 +8,8 @@
 - [ ] Record the model and macOS version. Prefer 12.7.6 on Monterey. [Bleak documents scanning issues on 12.0–12.2](https://bleak.readthedocs.io/en/stable/troubleshooting.html). Trackside adds a service filter on those releases.
 - [ ] Build a flat [MicroLoop](https://support.anki.bot/article/243-the-modular-track) with the start/finish piece, one straight opposite it and two curves at each end. Use the floor with clear space around the loop. Omit the Power Zone and jumps.
 - [ ] Keep other vehicles asleep. Close phone apps that might connect to the vehicle. Plug a DualShock 4 directly into USB using a **data** cable. Use a powered data hub later for four controllers.
-- [ ] Optionally check the physical pad with `./Demo.command --pads-only`. Verify R2, L2 and the D-pad against a simulated car. Quit before opening hardware mode.
-- [ ] Open **Trackside.command** and look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
+- [ ] Double-click **Trackside.command**. To test the pad first, choose **Free drive → Simulator → Controllers only → Open free drive**. Verify R2, L2 and the D-pad against a simulated car. Press **Esc** to return Home.
+- [ ] Choose **Free drive → Real cars → Open free drive** and look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
 
 ## Check one vehicle
 
@@ -21,7 +21,7 @@
 | Braking | Keep R2 lightly squeezed and press L2. The target drops to zero and the vehicle should stop. Release R2 first. |
 | Steering | Resume slowly in an interior lane. Tap left once on a straight, wait for the vehicle to settle, then tap right. Compare the actual moves with the highlighted lane. Stop if the direction is wrong. |
 | Stop and reconnect | Press Options or Space. Verify a physical stop and that R2 alone cannot restart it. Press Circle to release, then Cross to connect again. Require a separate Cross press with triggers at rest to drive. |
-| Evidence | Quit with Esc. Open **Last Report.command**. Record the file name, vehicle, firmware, observations and any issue. Repeat with the truck. |
+| Evidence | Press **Esc**. Choose **Reports → Real cars → View reports**. Record the file name, vehicle, firmware, observations and any issue. Repeat with the truck. |
 
 **If anything goes wrong, press Space or Options and watch every vehicle.** A car that lost its link may keep moving. Wait until all vehicles are stationary before reaching onto the track. The software has no independent hardware kill switch. A Bluetooth write, zero target or blank speed display cannot confirm a physical stop.
 
@@ -35,10 +35,10 @@
 
 ## Check the start line with a single vehicle
 
-1. Quit the drive test. From the project folder run `./Race.command --laps 3`. Put only the test vehicle on the track, just before the stripe. Use Triangle to find it, select it with the D-pad and press Cross to connect.
+1. From Home choose **Race → Real cars**, set **Scored laps** to 3 and click **Open race lobby**. Put only the test vehicle on the track, just before the stripe. Use Triangle to find it, select it with the D-pad and press Cross to connect.
 2. Press Square. With the track clear and triggers released, press Cross to start the scan. For the small oval, verify six physical pieces, the straight opposite the stripe and four turns in the correct direction. Confirm it stops. A map error or missed code should stop the test. Check placement and repeat the scan if needed.
 3. Stage just before the stripe. Cross starts the formation lap immediately for one player. Check that the car slows on return. Record where the nose stops relative to the stripe and note any manual correction. If position or lane is wrong on screen, use Space to cancel and retry.
-4. When stationary and aligned, press Cross. Hold off until GO. Verify the initial departure shows zero laps. Count each return by eye and compare it to the screen. After three circuits check the winner and physical stop. Save the log and check **Last Report.command** against the manual tally. Record any delayed or missing lap.
+4. When stationary and aligned, press Cross. Hold off until GO. Verify the initial departure shows zero laps. Count each return by eye and compare it to the screen. After three circuits check the winner and physical stop. Return **Home** and compare **Reports → Real cars → View reports** with the manual tally. Record any delayed or missing lap.
 5. Repeat in another lane, then with a truck. Check that a changed layout needs a fresh Square scan. Verify a release, stop or disconnect never starts the next lap automatically.
 
 ## Four-driver trial after both single-vehicle checks

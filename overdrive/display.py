@@ -222,7 +222,7 @@ class Display:
             self.distance += min(0.1, now-self.previous) * measured * .46
         self.previous = now
         tag(s, f"PLAYER {p.number}   /   " + ("TRUCK" if car and car.truck else "CAR" if car else "SETUP"), 440, 125, accent)
-        text(s, car.name if car else "Drive test",
+        text(s, car.name if car else ("Race" if c.race else "Free drive"),
              438, 151, 38, TEXT, "bold", limit=365)
         if not car:
             lines = ["1    Connect a PS4 controller by USB.",
@@ -291,17 +291,13 @@ class Display:
         emblem(s)
         text(s, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
         if c.calibrate:
-            if c.race.phase == "Lobby":
-                tag(s, " /  CALIBRATION", 267, 31, MINT)
-                self.button("Real cars" if c.demo else "Try demo", 615, 21, 106, "switch_source")
-            else:
-                tag(s, f" /  CALIBRATION   ·   {c.race.phase.upper()}   /   {c.race.speed} MM/S", 267, 31, MINT)
+            tag(s, f" /  CALIBRATION   ·   {c.race.phase.upper()}", 267, 31, MINT)
         elif c.race:
             tag(s, f" /  {c.race.phase.upper()}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
                 267, 31, MINT)
         else:
-            tag(s, " /  DRIVE TEST", 267, 31)
-            self.button("Calibrate", 615, 21, 106, "calibrate", SUB, MINT)
+            tag(s, " /  FREE DRIVE", 267, 31)
+        self.button("Home", 637, 21, 84, "home", SUB, MINT)
         badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
         pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
         tag(s, badge, 762, 33, AMBER if c.demo else MINT)
@@ -365,10 +361,9 @@ class Display:
                         if p.pad == "Keyboard" else
                         "Square  Map track     Cross  Confirm / ready     Triangle  Cars     R2  Gas     L2  Brake     D-pad  Lane     Circle  Release")
         if c.calibrate:
-            controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all     Esc  End and save"
+            controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else
                         "1–4  Slot     Tab / L1  Setting     Left / Right  Adjust     C  Review     T  Map     Enter  Confirm")
-        text(s, controls, 34, 751, 18, MUTED)
-        if not c.calibrate or c.race.phase not in ("Sampling", "Complete"):
-            text(s, "Esc   Quit", 1246, 751, 18, MUTED, right=True)
+        text(s, controls, 34, 751, 18, MUTED, limit=1030)
+        text(s, "Esc / Share   Home", 1246, 751, 18, MUTED, right=True)
         return s

@@ -1,0 +1,215 @@
+"""Home, mode setup and offline reports share the driving display and inputs."""
+import pygame as pg
+
+from .calibration import DEFAULT_LAPS, DEFAULT_SPEED
+from .calibration_view import control
+from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
+                      box, text, tag, emblem, vehicle_icon)
+from .inputs import ACTIONS, KEYS
+from .reports import Reports
+
+MODES = {
+    "race": ("Race", "Map the track, line up and race.", "Open race lobby"),
+    "drive": ("Free drive", "Test steering, speed and brakes.", "Open free drive"),
+    "calibrate": ("Calibration", "Collect laps at a fixed speed.", "Open calibration"),
+    "reports": ("Reports", "Review telemetry and track maps.", "View reports"),
+}
+
+
+def icon(s, mode, x, y, color):
+    def line(ax, ay, bx, by):
+        pg.draw.line(s, color, (x+ax, y+ay), (x+bx, y+by), 3)
+    if mode == "race":
+        line(-15, -16, -15, 18)
+        for row in range(3):
+            for col in range(4):
+                if (row + col) % 2 == 0:
+                    box(s, x-14+8*col, y-16+8*row, 8, 8, color, 0)
+    elif mode == "drive":
+        pg.draw.circle(s, color, (x, y), 19, 3)
+        pg.draw.circle(s, color, (x, y), 6, 3)
+        line(-18, -4, -5, -1)
+        line(5, -1, 18, -4)
+        line(0, 6, 0, 17)
+    elif mode == "calibrate":
+        for dy, dx in ((-12, -7), (0, 8), (12, -2)):
+            line(-18, dy, 18, dy)
+            pg.draw.circle(s, color, (x+dx, y+dy), 5)
+    else:
+        box(s, x-15, y-19, 31, 39, color, 5, 3)
+        for dy in (-8, 0, 8):
+            line(-8, dy, 3 if dy == 8 else 8, dy)
+
+
+class Menu:
+    def __init__(self):
+        self.mode = "race"
+        self.demo = self.pads_only = False
+        self.laps = self.cal_laps = DEFAULT_LAPS
+        self.speed = DEFAULT_SPEED
+        self.focus = "modes"
+        self.reports = None
+        self.warning = ""
+
+    @property
+    def fields(self):
+        fields = ["modes", "source"]
+        if self.mode == "race":
+            fields.append("laps")
+        if self.demo and self.mode in ("race", "drive"):
+            fields.append("pads")
+        return fields + ["open"]
+
+    def event(self, event, view, viewport):
+        action = None
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            action = view.hit(event.pos, viewport)
+        elif event.type == pg.KEYDOWN and not getattr(event, "repeat", False):
+            action = {pg.K_ESCAPE: "back", pg.K_PAGEUP: "up", pg.K_PAGEDOWN: "down"}.get(
+                event.key, KEYS.get(event.key))
+        elif event.type == pg.CONTROLLERBUTTONDOWN:
+            action = "back" if event.button == pg.CONTROLLER_BUTTON_BACK else ACTIONS.get(event.button)
+        elif event.type == pg.MOUSEWHEEL and event.y and self.reports:
+            action = "up" if event.y > 0 else "down"
+        if action:
+            return self.action(action)
+
+    def action(self, action):
+        if action in ("quit", "tv"):
+            return action
+        if action in ("back", "release"):
+            if self.reports:
+                self.reports = None
+            elif self.focus == "modes" and action == "back":
+                return "quit"
+            self.focus = "modes"
+            return
+        if self.reports:
+            self.reports.action(action)
+            return
+        if isinstance(action, tuple):
+            field, value = action
+            if field == "mode":
+                self.mode, self.focus = value, "modes"
+            else:
+                self.focus = field
+                self.adjust(value)
+        elif self.focus == "modes" and action in ("up", "down"):
+            modes = list(MODES)
+            self.mode = modes[(modes.index(self.mode) + (1 if action == "down" else -1)) % len(modes)]
+        elif action in ("left", "right"):
+            if self.focus == "modes" or self.focus == "open":
+                self.focus = "source" if action == "right" else "modes"
+            else:
+                self.adjust(1 if action == "right" else -1)
+        elif action == "open" or (action == "confirm" and self.focus == "open"):
+            self.warning = ""
+            self.focus = "modes"
+            if self.mode == "reports":
+                self.reports = Reports(self.demo)
+            else:
+                return "open"
+        elif action in ("up", "down", "confirm"):
+            fields = self.fields
+            self.focus = fields[(fields.index(self.focus) + (-1 if action == "up" else 1)) % len(fields)]
+
+    def adjust(self, direction):
+        if self.focus == "source":
+            self.demo = direction > 0
+        elif self.focus == "pads":
+            self.pads_only = direction > 0
+        elif self.focus == "laps":
+            self.laps = max(1, self.laps + direction)
+
+    def draw(self, view, pads):
+        s = view.canvas
+        s.fill(BG)
+        view.buttons.clear()
+        view.sliders.clear()
+        emblem(s)
+        text(s, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
+        tag(s, " /  REPORTS" if self.reports else " /  HOME", 267, 31, MINT)
+        view.button("F   TV", 1017, 21, 82, "tv")
+        control(view, "Quit", 1111, 21, 137, "quit", height=40)
+        box(s, 32, 81, 1216, 1, BORDER, 0)
+        if self.reports:
+            self.reports.draw(view)
+            return s
+        text(s, f"{pads} CONTROLLER" + ("" if pads == 1 else "S"), 991, 32, 15,
+             MINT if pads else MUTED, "mono", right=True)
+        text(s, "Choose a mode", 34, 114, 33, TEXT, "bold")
+        for i, (key, (name, description, _)) in enumerate(MODES.items()):
+            y = 181 + 136*i
+            chosen = self.mode == key
+            hue = COLORS[i]
+            rect = pg.Rect(32, y, 506, 120)
+            view.buttons.append((rect, ("mode", key)))
+            box(s, *rect, SUB if chosen else CARD)
+            if chosen:
+                box(s, *rect, hue if self.focus == "modes" else BORDER, 12, 2)
+                pg.draw.lines(s, hue, False, [(502,y+52), (510,y+60), (502,y+68)], 3)
+            icon(s, key, 87, y+60, hue)
+            text(s, name, 135, y+25, 26, hue if chosen else TEXT, "bold")
+            text(s, description, 135, y+65, 19, MUTED)
+        self.setup(view)
+        box(s, 32, 739, 1216, 1, BORDER, 0)
+        hint = "Arrows / D-pad   Navigate and adjust      Enter / Cross   Select      Esc / Circle   Back"
+        text(s, self.warning or hint, 34, 758, 18, AMBER if self.warning else MUTED, limit=1210)
+        return s
+
+    def setup(self, view):
+        s = view.canvas
+        label, _, button = MODES[self.mode]
+        hue = COLORS[list(MODES).index(self.mode)]
+        box(s, 568, 111, 680, 598, CARD)
+        tag(s, "SESSION HISTORY" if self.mode == "reports" else "SESSION SETUP", 604, 144, hue)
+        text(s, label, 602, 172, 38, TEXT, "bold")
+        for i in range(2):
+            sprite = pg.transform.rotate(vehicle_icon(hue if i == 0 else MUTED, False, 32), -90)
+            s.blit(sprite, (1141 - i*36, 137+i*37))
+        box(s, 604, 241, 608, 1, BORDER, 0)
+
+        def row(field, y, name, choices=None, selected=False):
+            if self.focus == field:
+                box(s, 594, y-10, 628, 68, TEXT, 11, 2)
+            text(s, name, 610, y+12, 20, TEXT, "bold")
+            if choices:
+                for i, title in enumerate(choices):
+                    color = AMBER if field == "source" and i else MINT
+                    control(view, title, 812+i*204, y, 194, (field, 1 if i else -1),
+                            color if i == selected else SUB, BG if i == selected else TEXT, height=48)
+            else:
+                control(view, "−", 812, y, 88, ("laps", -1), enabled=self.laps > 1, height=48)
+                control(view, "+", 1122, y, 88, ("laps", 1), height=48)
+                text(s, str(self.laps), 1028, y+6, 29, TEXT, "bold", right=True)
+
+        row("source", 276, "Session type" if self.mode == "reports" else "Vehicles",
+            ("Real cars", "Simulator"), self.demo)
+        if "laps" in self.fields:
+            row("laps", 356, "Scored laps")
+        if "pads" in self.fields:
+            row("pads", 436 if self.mode == "race" else 356, "Controls", ("Keyboard P1", "Controllers only"),
+                self.pads_only)
+        if self.mode == "reports":
+            lines = ("Browse saved sessions, including interrupted runs.",
+                     "The newest vehicle attempt opens first.")
+        elif self.mode == "calibrate":
+            for i, (name, value) in enumerate((("LAPS PER CAR", self.cal_laps), ("SPEED", f"{self.speed} mm/s"))):
+                x = 606+i*312
+                box(s, x, 356, 292, 116, BG, 10)
+                tag(s, name, x+21, 375)
+                text(s, value, x+20, 405, 29, TEXT, "bold")
+            lines = ("Adjust laps and speed on the next screen.",
+                     "Review the setup before starting a run.")
+        elif self.demo:
+            lines = ("Connect a controller for each player." if self.pads_only
+                     else "Player 1 uses the keyboard. Other players can join with controllers.",
+                     "Trackside will use simulated vehicles without scanning for cars.")
+        else:
+            lines = ("Connect a PS4 controller for each player.",
+                     "Scan for vehicles in the lobby with Triangle or S.")
+        for i, line in enumerate(lines):
+            text(s, line, 606, 522+i*29, 18, MUTED, limit=606)
+        if self.focus == "open":
+            box(s, 598, 609, 620, 72, TEXT, 11, 2)
+        control(view, button, 604, 615, 608, "open", hue, BG, height=60)

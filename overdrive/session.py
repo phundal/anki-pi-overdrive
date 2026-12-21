@@ -106,7 +106,8 @@ def summarize(path):
                 warnings.append(f"{last:7.2f}s  {value}")
             if tag:
                 vehicles.setdefault(tag, Stats()).record(last, event, value)
-    lines = [f"Trackside / {mode} / {last:.1f} seconds / {len(vehicles)} vehicles"]
+    count = len(vehicles)
+    lines = [f"Trackside / {mode} / {last:.1f} seconds / {count} vehicle{'s' if count != 1 else ''}"]
     for tag, s in vehicles.items():
         s.track_gap(last)
         t = s.telemetry

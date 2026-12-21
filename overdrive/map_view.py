@@ -165,7 +165,7 @@ def race_panel(s, c, now):
         tag(s, f"{r.entries[p.number].recovered} RECOVERED", 1040, 470, AMBER)
 
 
-def save_review(replay, destination):
+def review_surface(replay):
     if not replay.track:
         raise ValueError("No closed circuit in this recording.")
     pg.font.init()
@@ -202,4 +202,8 @@ def save_review(replay, destination):
                f"{replay.counts.get(33,0)} stripe readings", f"{len(replay.reviews)} for review")
     for i,value in enumerate(metrics):
         text(canvas, value, 60+301*i, 718, 20, TEXT, "bold")
-    pg.image.save(canvas, str(destination))
+    return canvas
+
+
+def save_review(replay, destination):
+    pg.image.save(review_surface(replay), str(destination))

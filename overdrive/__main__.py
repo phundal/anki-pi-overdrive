@@ -6,14 +6,13 @@ import asyncio
 import logging
 import os
 import sys
-from contextlib import nullcontext
 from time import monotonic
 from pathlib import Path
 
 from . import discovery, simulator
 from .calibration import DEFAULT_LAPS, DEFAULT_SPEED, MAX_LAPS, MIN_SPEED, MAX_SPEED
 from .console import Console
-from .session import Recorder, summarize
+from .session import Recorder
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
@@ -28,67 +27,87 @@ async def list_vehicles(demo):
     return 0 if cars else 1
 
 
-async def window(console, fullscreen=False, display=0):
+async def window(console=None, fullscreen=False, display=0, *, options=None):
     import pygame as pg
     from .display import Display, SIZE, BG, font
     from .inputs import Inputs
+    from .menu import Menu, MODES
 
-    inputs = None
-    try:
-        pg.display.init()
-        pg.font.init()
-        mode = "Calibration" if console.calibrate else "Race" if console.race else "Drive test"
-        pg.display.set_caption(f"Trackside  /  {mode}" + ("  /  Simulator" if console.demo else ""))
-        sizes = pg.display.get_desktop_sizes()
-        if display not in range(len(sizes)):
-            raise ValueError(f"Choose a display from 0 to {len(sizes)-1}.")
+    menu = Menu()
+    log_path = None
+    direct = False
+    if options:
+        direct = options.drive or options.race or options.calibrate or options.demo or options.log
+        if direct:
+            menu.mode = "calibrate" if options.calibrate else "race" if options.race else "drive"
+        menu.demo, menu.pads_only = options.demo, options.pads_only
+        if options.calibrate:
+            menu.cal_laps, menu.speed = options.laps, options.speed or DEFAULT_SPEED
+        else:
+            menu.laps = options.laps
+        log_path = options.log
 
-        def open_screen():
-            w, h = sizes[display]
-            scale = min(1.0, w / (SIZE[0]+32), h / (SIZE[1]+110))
-            size = (round(SIZE[0]*scale), round(SIZE[1]*scale))
-            return pg.display.set_mode((w, h) if fullscreen else size,
-                                       pg.FULLSCREEN if fullscreen else pg.RESIZABLE, display=display)
+    def open_screen():
+        w, h = sizes[display]
+        scale = min(1.0, w / (SIZE[0]+32), h / (SIZE[1]+110))
+        size = (round(SIZE[0]*scale), round(SIZE[1]*scale))
+        return pg.display.set_mode((w, h) if fullscreen else size,
+                                   pg.FULLSCREEN if fullscreen else pg.RESIZABLE, display=display)
 
-        screen = open_screen()
-        viewport = pg.Rect((0, 0), SIZE).fit(screen.get_rect())
+    async def run_screen(current):
+        nonlocal fullscreen, screen
+        if current:
+            mode = "calibrate" if current.calibrate else "race" if current.race else "drive"
+            title = MODES[mode][0] + ("  /  Simulator" if current.demo else "")
+            if current.keyboard:
+                # Reserve P1's simulated car before choosing a cursor for each pad.
+                current.choose(current.players[0])
+            inputs.bind(current)
+        else:
+            title = "Home"
+        pg.display.set_caption("Trackside  /  " + title)
         view = Display()
-        inputs = Inputs(console)
-        if console.keyboard:
-            console.choose(console.players[0])
-
-        running = True
-        while running:
+        viewport = view.canvas.get_rect().fit(screen.get_rect())
+        while True:
             start = monotonic()
             events = pg.event.get()
-            # SDL's event pump refreshes the axes. Sample them before deciding
-            # whether a Cross press is eligible to arm this frame.
+            # Sample the axes before deciding whether Cross can arm this frame.
             inputs.sample()
+            transition = None
             for event in events:
-                if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE):
-                    running = False
-                    break
+                if event.type == pg.QUIT:
+                    return "quit"
+                # Keep hotplug and focus events even when switching screens.
+                if transition and event.type not in (pg.CONTROLLERDEVICEADDED, pg.CONTROLLERDEVICEREMOVED,
+                                                      pg.WINDOWFOCUSLOST, pg.WINDOWFOCUSGAINED):
+                    continue
                 inputs.event(event)
-                hit = inputs.pointer(event, view, viewport)
-                if hit == "tv" or (event.type == pg.KEYDOWN and event.key == pg.K_f):
-                    console.stop_all("Display changed. Re-arm when ready.")
+                if event.type == pg.KEYDOWN and event.key == pg.K_f:
+                    action = "tv"
+                elif current:
+                    if ((event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE) or
+                            (event.type == pg.CONTROLLERBUTTONDOWN and event.button == pg.CONTROLLER_BUTTON_BACK)):
+                        action = "home"
+                    else:
+                        action = inputs.pointer(event, view, viewport)
+                elif inputs.active:
+                    action = menu.event(event, view, viewport)
+                else:
+                    continue
+                if action == "tv":
+                    if current:
+                        current.stop_all("Display changed. Re-arm when ready.")
                     fullscreen = not fullscreen
                     screen = open_screen()
-                elif hit in ("calibrate", "switch_source"):
-                    # Start a separate recorder so a simulation never ends
-                    # up in a hardware CSV. No mode changes during motion.
-                    if console.calibrate and console.race.phase != "Lobby":
-                        continue
-                    if console.scanner or any(p.drive and (not console.demo or p.drive.armed
-                                                          or p.drive.need_stop) for p in console.players):
-                        console.tell("Stop and release vehicles before switching modes.", True)
-                    else:
-                        return hit
-
-            if not running:
-                break
-            console.poll()
-            frame = view.draw(console)
+                elif action:
+                    transition = action
+            if transition:
+                return transition
+            if current:
+                current.poll()
+                frame = view.draw(current)
+            else:
+                frame = menu.draw(view, len(inputs.pads))
             viewport = frame.get_rect().fit(screen.get_rect())
             screen.fill(BG)
             if viewport.width and viewport.height:
@@ -97,24 +116,63 @@ async def window(console, fullscreen=False, display=0):
                 screen.blit(frame, viewport)
             pg.display.flip()
             await asyncio.sleep(max(0.001, 1/60 - (monotonic() - start)))
-    finally:
+
+    async def drive(current):
         try:
-            await console.shutdown()
+            return await run_screen(current)
         finally:
-            if inputs:
-                inputs.close()
-            font.cache_clear()
-            pg.quit()
+            if current.calibrate:
+                menu.cal_laps, menu.speed = current.race.laps, current.race.speed
+            await current.shutdown()
+            inputs.bind(None)
+
+    inputs = None
+    try:
+        pg.display.init()
+        pg.font.init()
+        sizes = pg.display.get_desktop_sizes()
+        if display not in range(len(sizes)):
+            raise ValueError(f"Choose a display from 0 to {len(sizes)-1}.")
+        screen = open_screen()
+        inputs = Inputs(None)
+        if console is not None:
+            status = await drive(console)
+        else:
+            status = "open" if direct else "home"
+        while status != "quit":
+            if status == "home":
+                status = await run_screen(None)
+                continue
+
+            calibrate = menu.mode == "calibrate"
+            with Recorder(log_path, menu.demo) as trace:
+                log_path = None
+                current = Console(menu.demo, trace, pads_only=menu.pads_only, race=menu.mode == "race",
+                                  laps=menu.cal_laps if calibrate else menu.laps,
+                                  calibrate=calibrate, speed=menu.speed)
+                status = await drive(current)
+            if trace.failed:
+                menu.warning = "Recording was interrupted. Treat the saved data as incomplete."
+                logging.warning(menu.warning)
+            if calibrate:
+                try:
+                    report(trace.path, trace.path.with_name(trace.path.stem + "-analysis"))
+                except Exception as exc:
+                    menu.warning = f"Could not export calibration results. {exc}"
+                    logging.exception(menu.warning)
+    finally:
+        if inputs:
+            inputs.close()
+        font.cache_clear()
+        pg.quit()
     return 0
 
 
 def report(path, output=None, image=None):
     from .analysis import write_analysis
-    from .replay import reconstruct
-    sessions = reconstruct(path)
-    summary = "\n".join([summarize(path), *(s.summary() for s in sessions.values())])
+    from .replay import session_report
+    sessions, summary, best = session_report(path)
     print(summary)
-    best = max((s for s in sessions.values() if s.track), key=lambda s: len(s.passes), default=None)
     if output:
         write_analysis(output, sessions, summary)
         print(f"Saved summary.txt, attempts.csv, laps.csv and sections.csv in {output}")
@@ -136,12 +194,13 @@ def main():
     parser.add_argument("--demo", action="store_true", help="use simulated vehicles only, keyboard in P1")
     parser.add_argument("--pads-only", action="store_true", help="free P1 for a controller in demo mode")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--drive", action="store_true", help="open free drive directly")
     modes.add_argument("--race", action="store_true", help="run an automatic formation lap and line start")
     modes.add_argument("--calibrate", action="store_true", help="supervised fixed-speed runs with observer marks")
     parser.add_argument("--speed", type=int, help="calibration speed in mm/s (200–300, default 300)")
     parser.add_argument("--laps", type=int, default=DEFAULT_LAPS, help="race or calibration lap target (default 5)")
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")
-    parser.add_argument("--log", type=Path, help="new CSV file for a drive test (default for live tests: logs/)")
+    parser.add_argument("--log", type=Path, help="new session CSV path (default: logs/)")
     parser.add_argument("--report", type=Path, help="summarize a saved drive test without using Bluetooth")
     parser.add_argument("--map-output", type=Path, help="save a PNG of the best reconstructed track with --report")
     parser.add_argument("--analysis-output", type=Path, help="export lap and section data to a new folder with --report")
@@ -162,25 +221,7 @@ def main():
             return report(args.report, args.analysis_output, args.map_output)
         if args.scan:
             return asyncio.run(list_vehicles(args.demo))
-        while True:
-            context = Recorder(args.log, args.demo) if args.log or not args.demo or args.calibrate else nullcontext()
-            with context as trace:
-                console = Console(args.demo, trace, pads_only=args.pads_only, race=args.race, laps=args.laps,
-                                  calibrate=args.calibrate, speed=args.speed or DEFAULT_SPEED)
-                status = asyncio.run(window(console, args.fullscreen, args.display))
-            if args.calibrate:
-                if trace.failed:
-                    print("Recording was interrupted. Treat the exported data as incomplete.", file=sys.stderr)
-                report(trace.path, trace.path.with_name(trace.path.stem + "-analysis"))
-            if status not in ("calibrate", "switch_source"):
-                return status
-            if status == "switch_source":
-                args.demo = not args.demo
-                args.speed, args.laps = console.race.speed, console.race.laps
-            else:
-                args.laps = DEFAULT_LAPS
-            args.calibrate = True
-            args.log = None
+        return asyncio.run(window(fullscreen=args.fullscreen, display=args.display, options=args))
     except KeyboardInterrupt:
         return 130
     except Exception as exc:

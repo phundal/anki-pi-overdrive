@@ -265,5 +265,5 @@ class Calibration(Race):
                 return "Finding start line. Skip this first crossing. Space stops all vehicles."
             return f"Press 1–4 when that car crosses the stripe. Space stops all. Time limit in {remaining}s."
         if self.phase == "Complete":
-            return "Stop requested. Check all cars are stationary. Esc saves analysis."
+            return "Stop requested. Check all cars are stationary. Home saves analysis."
         return super().hint(p)

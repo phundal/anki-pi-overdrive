@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import protocol as w
 from .analysis import Trial, slot_summary
+from .session import summarize
 from .track import Circuit, Navigator, Pass
 
 
@@ -168,3 +169,10 @@ def reconstruct(path):
     for session in sessions.values():
         session.stop()
     return sessions
+
+
+def session_report(path):
+    sessions = reconstruct(path)
+    summary = "\n".join([summarize(path), *(s.summary() for s in sessions.values())])
+    best = max((s for s in sessions.values() if s.track), key=lambda s: len(s.passes), default=None)
+    return sessions, summary, best

@@ -43,10 +43,22 @@ class Inputs:
         controller.set_eventstate(True)
         # SDL enqueues DEVICEADDED for controllers already present at init.
 
+    def bind(self, console):
+        """Keep SDL devices open while assigning fresh player slots per mode."""
+        self.console = console
+        self.drag = self.pressed = None
+        for instance, (pad, joystick, _) in self.pads.items():
+            player = console.attach(pad.name or "Controller") if console else None
+            self.pads[instance] = (pad, joystick, player)
+
+    def warn(self, message):
+        if self.console:
+            self.console.tell(message, True)
+
     def add(self, index):
         try:
             if not controller.is_controller(index):
-                self.console.tell("Unmapped input device. Use a DualShock 4 with a data cable.", True)
+                self.warn("Unmapped input device. Use a DualShock 4 with a data cable.")
                 return
             pad = controller.Controller(index)
             joystick = pad.as_joystick()
@@ -54,28 +66,33 @@ class Inputs:
             if instance in self.pads:
                 pad.quit()
                 return
-            player = self.console.attach(pad.name or "Controller")
-            if not player:
+            if len(self.pads) >= 4:
                 pad.quit()
-                self.console.tell("All four player slots are occupied.", True)
+                self.warn("All four player slots are occupied.")
                 return
+            player = self.console.attach(pad.name or "Controller") if self.console else None
             self.pads[instance] = (pad, joystick, player)
         except PAD_ERRORS as e:
-            self.console.tell(f"Could not open controller. Reconnect it. {e}", True)
+            self.warn(f"Could not open controller. Reconnect it. {e}")
 
     def remove(self, instance):
         record = self.pads.pop(instance, None)
         if record:
             pad, _, player = record
-            self.console.detach(player)
+            if player:
+                self.console.detach(player)
             pad.quit()
 
     def sample(self):
+        if not self.console:
+            return
         now = monotonic()
         for instance, (pad, _, player) in list(self.pads.items()):
             try:
                 if not pad.attached():
                     self.remove(instance)
+                    continue
+                if not player:
                     continue
                 gas = trigger(pad.get_axis(pg.CONTROLLER_AXIS_TRIGGERRIGHT))
                 brake = trigger(pad.get_axis(pg.CONTROLLER_AXIS_TRIGGERLEFT))
@@ -96,19 +113,22 @@ class Inputs:
             self.add(event.device_index)
         elif event.type == pg.JOYDEVICEADDED:
             if not controller.is_controller(event.device_index):
-                self.console.tell("Unmapped input. Check your USB data cable and controller.", True)
+                self.warn("Unmapped input. Check your USB data cable and controller.")
         elif event.type == pg.CONTROLLERDEVICEREMOVED:
             self.remove(event.instance_id)
         elif event.type == pg.WINDOWFOCUSLOST:
             self.active = False
             self.drag = self.pressed = None
-            self.console.stop_all("Window inactive. Re-arm when ready.")
+            if self.console:
+                self.console.stop_all("Window inactive. Re-arm when ready.")
         elif event.type == pg.WINDOWFOCUSGAINED:
             self.active = True
-            if (self.console.calibrate and not self.console.race.drivers
+            if (self.console and self.console.calibrate and not self.console.race.drivers
                     and self.console.message.startswith("Window inactive.")):
                 self.console.warning = False
             self.sample()
+        elif not self.console:
+            return
         elif event.type == pg.CONTROLLERBUTTONDOWN:
             action = ACTIONS.get(event.button)
             if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
@@ -121,7 +141,7 @@ class Inputs:
                     action = "mark"
             if action == "stop":
                 self.console.stop_all()
-            elif action and self.active and event.instance_id in self.pads:
+            elif action and self.active and event.instance_id in self.pads and self.pads[event.instance_id][2]:
                 self.console.command(self.pads[event.instance_id][2], action)
         elif event.type == pg.KEYDOWN and not getattr(event, "repeat", False):
             if event.key == pg.K_SPACE:
@@ -182,7 +202,7 @@ class Inputs:
             return
         if not down:
             return
-        if hit in ("tv", "calibrate", "switch_source"):
+        if hit in ("tv", "home"):
             return hit
         if hit == "scan":
             c.scan()

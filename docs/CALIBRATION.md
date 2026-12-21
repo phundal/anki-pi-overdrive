@@ -4,7 +4,7 @@ Use this mode to measure optical dropouts, compare the track layout with the obs
 
 ## Run a repeatable trial
 
-Open **Calibrate.command** or click **Calibrate** in the Drive test toolbar. Click **Try demo** to practice with simulated cars. Click **Real cars** to return to Bluetooth. Release connected hardware before changing modes. Switching starts a new log and clears the vehicle list and map. Your lap and speed settings carry over. Opening the app fresh restores five laps at 300 mm/s.
+Open **Trackside.command** and select **Calibration**. Choose **Simulator** to practice or **Real cars** to use Bluetooth. Click **Open calibration**. To switch, return **Home** and choose the other option. Trackside releases vehicles, clears the map and starts a fresh recording when you reopen calibration. Your calibration settings carry over between sessions. Opening the app fresh restores five laps at 300 mm/s.
 
 ![Calibration controls and a connected simulated vehicle](calibration-settings.png)
 
@@ -12,7 +12,7 @@ Open **Calibrate.command** or click **Calibrate** in the Drive test toolbar. Cli
 2. Click **Find cars**, select a car in the garage and click **Connect P1**. Check its lights. Place the car in one lane on the approach half of the start straight, leaving room to read code 34 before 33.
 3. Click **Review run**. Use **Back** to edit the settings. Confirm the track is clear. **Start run** sends the movement request. The settings are locked during motion. While the display says **Finding start line**, skip the first crossing. The first full solo lap builds the map. An inconsistent reading can end the test early. The evidence remains in the log.
 4. Click **Mark P1** or press **1** as the car's nose returns to the stripe. Marks are optional and do not affect speed or scoring. The last mark is accepted for two seconds after final confirmation.
-5. Wait for all cars to stop. Click **New test** to change settings or repeat the run. Stage the cars again before a repeat. Close the window or press **Esc** to export the analysis. **Stop** or **Space** requests a stop for all vehicles. A vehicle that loses its radio link may keep moving. Verify a physical stop before reaching onto the track.
+5. Wait for all cars to stop. Click **New test** to change settings or repeat the run. Stage the cars again before a repeat. Click **Home**, press **Esc** or use **Share** to export the analysis. **Stop** or **Space** requests a stop for all vehicles. A vehicle that loses its radio link may keep moving. Verify a physical stop before reaching onto the track.
 
 The keyboard shortcuts are **S** to find cars, **Up / Down** to choose, **Return** to connect, **C** to review and **Return** again to start.
 
@@ -36,7 +36,7 @@ A wired DualShock 4 can also operate its player slot. Press Triangle to discover
 
 ## Read the evidence
 
-Each hardware session saves a raw `logs/drive-*.csv`. Simulation uses `logs/demo-*.csv`. On normal exit the adjacent folder ending in `-analysis` contains the following files.
+Each hardware session saves a raw `logs/drive-*.csv`. Simulation uses `logs/demo-*.csv`. From Home, choose **Reports**, select the same vehicle source and click **View reports**. Exiting calibration also creates a folder ending in `-analysis` alongside the log.
 
 | File | What to check |
 | --- | --- |
