@@ -61,7 +61,7 @@ class Race:
 
     def driving_course(self, drive, *, progressive=False):
         return Navigator(self.track, staged=True, high_speed=True, curve_samples=self.curve_samples(drive), assist=True,
-                         progressive=progressive)
+                         progressive=progressive, racing=self.c.race is self and not self.c.calibrate)
 
     @staticmethod
     def follow(drive, nav, t, boundary):

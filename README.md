@@ -56,7 +56,7 @@ After a run, open **Reports** to compare each car's median reported speed with t
 
 ### Curve assist
 
-In **Race** and **Free drive**, complete a clean lap to establish how the car handles the mapped bends. If the wheels travel unusually different distances but their average still fits a known bend, Trackside can briefly lower that car's speed limit by about 15%. The player card shows **Curve assist**. You can lift or brake at any time. Assist cancels turbo and suppresses lane changes until two fresh track readings confirm the car's lane. The next R2 reading then controls the full speed range again.
+In **Race** and **Free drive**, complete a clean lap to establish how the car handles the mapped bends. If the wheels travel unusually different distances but their average still fits a known bend, Trackside can briefly lower that car's speed limit by about 15%. The player card shows **Curve assist**. You can lift or brake at any time. Assist cancels turbo and pauses new lane commands until two fresh readings confirm forward progress on the mapped track. In Race, those readings can span lanes. Free drive requires them in the original lane. The next R2 reading then controls the full speed range again.
 
 Wheel readings describe a bend the car has just left. The car handles steering. Trackside cannot prevent every slide or guarantee a recovery. Stop if a car leaves the track. Progressive calibration uses [a separate repeat rule](docs/CALIBRATION.md#progressive-speed-test) to keep assisted laps out of speed records.
 
@@ -152,6 +152,8 @@ Choose a start method in the Race menu or in the lobby before anyone is ready. U
 3. Verify that every vehicle has physically stopped before touching the track. Align each front bumper at the near edge of the stripe in its indicated lane by hand if needed. Each driver presses **Cross** to confirm. Conflicting position or lane readings block the countdown. If needed, press **Space**, check placement and retry. The simulator confirms the grid automatically.
 4. Keep both triggers released for **3 – 2 – 1**. Accelerate with **R2** or **Up** at **GO**. The initial departure scores zero. The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Press **Cross** after a win to return to the lobby with the same map.
 
+**Passing after GO** — Tap D-pad left or right while moving to change lanes. You can use the same lane as another driver with room between you, switch back after passing, or finish in a different lane. A pass or drift across the stripe still counts when the car completes the mapped course and confirms the crossing. The lane number helps you steer. A change in lane alone earns no progress.
+
 **Options or Space requests a stop for everyone.** L2 also cancels scanning and automatic lineup. During racing L2 brakes only your own vehicle. A stop request cannot guarantee a physical stop after a radio disconnect. Watch all vehicles and wait for them to stop.
 
 ### Fine-tune bumper alignment
@@ -177,7 +179,7 @@ The numbers locate players on the map. Gray markers during driving indicate the 
 
 ### When a track reading drops out
 
-Trackside can sometimes recover while the car is still moving. A missing optical reading and a vehicle reporting that it has lost the track are different events. Keep watching the cars and press **Options** or **Space** if one leaves its lane or the track.
+Trackside can sometimes recover while the car is still moving. A missing optical reading and a vehicle reporting that it has lost the track are different events. Keep watching the cars and press **Options** or **Space** if one leaves the track or a collision looks likely.
 
 - **Quick Lineup** starts its two-second timer when it requests movement. A plausible wheel exit with an on-track status can allow up to half a second more at 180 mm/s for the first code. Later, one missed ordinary section can be bridged if its position was unambiguous and its wheel distances match the map. The next optical reading must agree.
 - **Racing** can slow a car to a target of at most 180 mm/s when the wheels confirm progress over a missed ordinary section. Lane changes pause. A fresh matching code returns control to the current trigger input. The race stops if the gap exceeds 2.5 seconds. Without supporting evidence, the usual two-second limit applies.

@@ -146,10 +146,11 @@ class Replay:
                 elif self.phase == "Quick lineup":
                     self.run = QuickLineup(self.track) if self.track else None
                 else:
+                    racing = self.phase in ("Countdown", "Racing")
                     self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
                                          park=self.phase == "Formation", curve_samples=self.curve_samples,
-                                         progressive=bool(self.trials[-1].ceiling), assist=True,
-                                         high_speed=bool(self.trials[-1].ceiling) or self.phase in ("Countdown", "Racing"))
+                                         progressive=bool(trial.ceiling), assist=True,
+                                         high_speed=bool(trial.ceiling) or racing, racing=racing)
             self.curve_samples = []
             return
         if event != "rx":

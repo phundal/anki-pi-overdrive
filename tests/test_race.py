@@ -136,6 +136,14 @@ class RaceTests(unittest.TestCase):
         self.p1.drive._notification(None, code(33, speed=800))
         self.assertEqual((self.r.winner, entry.laps, entry.recovered), (1, 2, 1))
 
+    def test_fast_finish_can_cross_into_another_lane(self):
+        entry = self.fast_final_lap()
+        d = self.p1.drive
+        d.telemetry.lateral.request(2, monotonic())
+        self.assertIsNone(self.r.winner)
+        d._notification(None, code(33, lane=2, speed=800))
+        self.assertEqual((self.r.winner, entry.laps, entry.recovered, entry.lane), (1, 2, 1, 2))
+
     def test_unconfirmed_fast_finish_stops_without_a_winner(self):
         entry = self.fast_final_lap()
         entry.course.stripe_time -= .51
@@ -316,7 +324,30 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(self.r.phase, "Lobby")
         self.assertFalse(self.p1.drive.armed)
 
-    def test_shared_lane_stops_all(self):
+    def test_drivers_can_use_the_same_lane_after_go(self):
+        p2 = self.player(15)
+        for p in (self.p1, p2):
+            self.press(p)
+        self.send(self.p1, LOOP, 1)
+        self.send(p2, LOOP, 2)
+        self.settle()
+        for p in (self.p1, p2):
+            self.press(p)
+        self.c.poll()
+        self.r.since -= 3.1
+        for p in (self.p1, p2):
+            p.drive.telemetry.last_motion -= 3.1
+        self.c.poll()
+        self.assertEqual(self.r.phase, "Racing")
+        self.send(p2, [33, 17], 2)
+        self.send(self.p1, LOOP[:4], 1)
+        self.send(self.p1, LOOP[3:6], 2)
+        self.assertEqual([e.lane for e in self.r.entries.values()], [2, 2])
+        self.assertEqual(self.r.phase, "Racing")
+        self.send(self.p1, LOOP[5:], 1)
+        self.assertEqual((self.r.winner, self.r.entries[1].laps, self.r.entries[2].laps), (1, 1, 0))
+
+    def test_shared_lane_stops_all_during_formation(self):
         p2 = self.player(15)
         self.press(self.p1)
         self.press(p2)
