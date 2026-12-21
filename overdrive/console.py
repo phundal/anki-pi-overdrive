@@ -10,7 +10,7 @@ from time import monotonic
 
 from . import discovery, simulator
 from .calibration import Calibration
-from .drive import CONNECT_TIMEOUT, DEAD_ZONE, DEFAULT_TURBO_SECONDS, Drive
+from .drive import CONNECT_TIMEOUT, DEAD_ZONE, DEFAULT_TURBO_SECONDS, TURBO_COOLDOWN, Drive
 from .protocol import DEFAULT_LIMIT, TURBO_SPEED
 from .race import Race
 from .saved_track import TrackStore, encode
@@ -49,6 +49,8 @@ class Console:
             trace("", "speed_limit", str(speed_limit))
             trace("", "turbo_speed", str(TURBO_SPEED))
             trace("", "turbo_seconds", str(turbo_seconds))
+            if turbo_seconds:
+                trace("", "turbo_cooldown", str(TURBO_COOLDOWN))
         self.players = [Player(n) for n in range(1, 5)]
         self.focus = self.players[0]
         self.cars = []

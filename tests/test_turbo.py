@@ -34,23 +34,40 @@ class TurboTests(unittest.TestCase):
         d.sample(1, 0, 10)
         self.assertEqual(d.target, 1000)
         d.start_turbo()
-        self.assertEqual((d.target, d.turbo_until), (1400, 12))
-        for step in range(1, 8):
+        self.assertEqual((d.target, d.turbo_until), (1400, 13))
+        for step in range(1, 12):
             self.clock.return_value = 10 + step/4
             d.sample(.628, 0, self.clock())
             d.start_turbo()
-            self.assertEqual((d.target, d.turbo_until, d.started), (840, 12, 10))
-        d.sample(.628, 0, 12)
+            self.assertEqual((d.target, d.turbo_until, d.started), (840, 13, 10))
+        d.sample(.628, 0, 13)
         self.assertEqual((d.target, d.turbo_until, d.effective_limit), (600, 0, 1000))
-        d.sample(1, 0, 12.1)
+        for step in range(20):
+            self.clock.return_value = 13 + step/4
+            d.sample(1, 0, self.clock())
+            d.start_turbo()
+            self.assertEqual((d.target, d.turbo_until, d.turbo_ready_at), (1000, 0, 18))
+        self.clock.return_value = 18
+        d.sample(1, 0, self.clock())
         self.assertEqual(d.target, 1000)
-        self.clock.return_value = 12.1
         d.start_turbo()
-        self.assertEqual((d.target, d.turbo_until, d.started), (1400, 14.1, 10))
+        self.assertEqual((d.target, d.turbo_until, d.started), (1400, 21, 10))
+
+    def test_cooldown_is_independent_and_expiry_uses_original_deadline(self):
+        a, b = self.manual(turbo_seconds=1), self.manual()
+        a.sample(1, 0, 10)
+        a.start_turbo()
+        for now in (10.3, 10.6, 10.9, 11.2):
+            self.clock.return_value = now
+            for d in (a, b):
+                d.sample(1, 0, now)
+        a.start_turbo()
+        b.start_turbo()
+        self.assertEqual((a.target, a.turbo_ready_at, b.target), (1000, 16, 1400))
 
     def test_brake_release_and_stop_cancel_without_resuming(self):
-        d = self.manual(speed_limit=500, turbo_seconds=5)
         for gas, brake in ((1, .08), (.07, 0)):
+            d = self.manual(speed_limit=500, turbo_seconds=5)
             d.sample(1, 0, 10)
             d.start_turbo()
             self.assertEqual((d.target, d.turbo_until), (1400, 15))
@@ -58,11 +75,16 @@ class TurboTests(unittest.TestCase):
             d.start_turbo()
             self.assertEqual((d.target, d.turbo_until), (0, 0))
             d.sample(1, 0, 10)
+            d.start_turbo()
+            self.assertEqual(d.turbo_ready_at, 15)
             self.assertEqual(d.target, 500)
+        d = self.manual()
+        d.sample(1, 0, 10)
         d.start_turbo()
         d.stop()
         d.start_turbo()
         self.assertEqual((d.target, d.turbo_until), (0, 0))
+        self.assertEqual(d.turbo_ready_at, 15)
 
     def test_boost_returns_to_each_preset_and_can_be_disabled(self):
         for limit in (500, 650, 800, 1000):
@@ -89,6 +111,7 @@ class TurboTests(unittest.TestCase):
             trace("", "speed_limit", "650")
             trace("", "turbo_seconds", "2")
         self.assertIn("Turbo target up to 800 mm/s for 2s", summarize(path))
+        self.assertNotIn("cooldown", summarize(path))
 
     def test_slow_recovery_cancels_turbo_and_blocks_new_boosts(self):
         d = self.manual()
@@ -125,7 +148,7 @@ class TurboTests(unittest.TestCase):
         d.sample(1, 0, 10)
         self.assertEqual((d.target, d.turbo_until), (1000, 0))
         d.start_turbo()
-        self.assertEqual(d.target, 1400)
+        self.assertEqual((d.target, d.turbo_ready_at), (1000, 15))
         d.curve_assist(CurveAssist(1, 1, -22.5, 11.25))
         d.stop()
         self.assertEqual((d.curve_limit, d.curve_resume, d.target), (0, 0, 0))
@@ -170,6 +193,13 @@ class TurboWriterTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(monotonic(), deadline)
         self.assertEqual((d.last_input, d._client.acceleration), (last, 1500))
         self.assertTrue(d.armed)
+        self.assertEqual(d.turbo_ready_at, deadline + 5)
+        c.command(p, "square")
+        self.assertEqual(d.target, 1000)
+        while monotonic() < d.turbo_ready_at:
+            p.sample(1, 0, monotonic())
+            await asyncio.sleep(.03)
+        self.assertEqual(d._client.target, 1000)
         c.command(p, "square")
         await until(lambda: d._client.target == 1400)
         p.sample(1, 1, monotonic())
@@ -179,6 +209,7 @@ class TurboWriterTests(unittest.IsolatedAsyncioTestCase):
         report = summarize(path)
         self.assertIn("Full throttle target 1000 mm/s", report)
         self.assertIn("Turbo target up to 1400 mm/s for 1s", report)
+        self.assertIn("Turbo cooldown 5s", report)
         self.assertIn("2 turbo activations", report)
         self.assertIn(",turbo,expired", path.read_text())
         self.assertIn(",turbo,brake", path.read_text())

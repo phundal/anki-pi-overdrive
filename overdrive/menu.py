@@ -5,7 +5,7 @@ from .calibration import DEFAULT_LAPS, DEFAULT_SPEED
 from .calibration_view import control
 from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
                       box, text, tag, emblem, prompt, vehicle_icon)
-from .drive import DEFAULT_TURBO_SECONDS, TURBO_DURATIONS
+from .drive import DEFAULT_TURBO_SECONDS, TURBO_COOLDOWN, TURBO_DURATIONS
 from .inputs import ACTIONS, KEYS
 from .protocol import DEFAULT_LIMIT, SPEED_LIMITS, TEST_SPEEDS, TURBO_SPEED
 from .reports import Reports
@@ -251,7 +251,8 @@ class Menu:
                      "Press D or R1 in Free drive to compare drivers.")
         if "turbo" in fields and self.turbo_seconds:
             key = "B" if self.demo and not self.pads_only else "Square"
-            lines = (lines[0], f"Hold the accelerator and tap {key} for up to {TURBO_SPEED} mm/s.")
+            lines = (lines[0], f"Hold the accelerator and tap {key} for up to {TURBO_SPEED} mm/s. "
+                               f"Cooldown {TURBO_COOLDOWN}s.")
         y = (554 if self.demo else 542) if self.mode == "race" else 522
         for i, line in enumerate(lines):
             prompt(s, line, 606, y+i*26, 18, MUTED, limit=606)

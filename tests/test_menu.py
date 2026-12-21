@@ -105,7 +105,7 @@ class MenuTests(unittest.TestCase):
         for speed in (500, 650, 800, 1000):
             click(("limit", speed))
             self.assertEqual(self.menu.speed_limit, speed)
-        self.assertEqual(self.menu.turbo_seconds, 2)
+        self.assertEqual(self.menu.turbo_seconds, 3)
         for seconds in (0, 1, 2, 3, 4, 5):
             click(("turbo", seconds))
             self.assertEqual(self.menu.turbo_seconds, seconds)
@@ -308,7 +308,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(race.track_step, "scout")
             self.assertEqual(race.race.laps, 4)
             self.assertEqual(race.speed_limit, 1000)
-            self.assertEqual(race.turbo_seconds, 3)
+            self.assertEqual(race.turbo_seconds, 4)
             self.assertTrue(race.race.quick)
             self.assertIsNone(race.scanner)
             self.assertFalse(any(p.drive for p in race.players))
@@ -324,7 +324,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             keys(pg.K_RETURN)
             await until(lambda: free.track_step is None)
             self.assertEqual(free.players[0].drive.speed_limit, 1000)
-            self.assertEqual(free.players[0].drive.turbo_seconds, 3)
+            self.assertEqual(free.players[0].drive.turbo_seconds, 4)
             self.assertFalse(free.players[0].drive.armed)
             viewport = pg.Rect((0, 0), SIZE).fit(screen.get_rect())
             pos = viewport.x + 679*viewport.width//1280, viewport.y + 41*viewport.height//800
@@ -332,7 +332,8 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             await until(lambda: pg.display.get_caption()[0].endswith("Home"))
             self.assertFalse(free.players[0].drive._client.is_connected)
             self.assertIn("Full throttle target 1000 mm/s", Reports(True).lines)
-            self.assertIn("Turbo target up to 1400 mm/s for 3s", Reports(True).lines)
+            self.assertIn("Turbo target up to 1400 mm/s for 4s", Reports(True).lines)
+            self.assertIn("Turbo cooldown 5s", Reports(True).lines)
             pg.event.post(pg.event.Event(pg.QUIT))
 
         with (TemporaryDirectory() as root, chdir(root), redirect_stdout(io.StringIO()),

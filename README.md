@@ -63,9 +63,9 @@ Wheel readings describe a bend the car has just left. The car handles steering. 
 
 ### Turbo for overtaking
 
-While driving in **Race** or **Free drive**, hold **R2** and tap **□**. At full R2 the target rises from the selected normal limit to **1,400 mm/s** for **2 seconds** by default. Partial throttle gives a smaller boost. In keyboard practice, hold **Up** and tap **B**. Each driver gets an independent countdown on their player card. The D-pad still changes lanes.
+While driving in **Race** or **Free drive**, hold **R2** and tap **□**. At full R2 the target rises from the selected normal limit to **1,400 mm/s** for **3 seconds** by default. Partial throttle gives a smaller boost. In keyboard practice, hold **Up** and tap **B**. The D-pad still changes lanes.
 
-When the timer ends, your current throttle applies at the normal limit. Releasing R2, braking, stopping or entering slow recovery ends turbo early. Holding □ or tapping it during a boost cannot extend the timer. Tap again after it ends to boost again. During track setup, □ still reviews or cancels a scan.
+Each driver has a **5-second cooldown** starting when their boost ends. Releasing R2, braking, stopping, curve assist or slow recovery ends the boost early and starts the same cooldown. The player card counts down the boost in amber and shows the cooldown in blue. When it says **TURBO READY**, tap **□** again to boost. Early taps are ignored. With the defaults, a full boost and cooldown take eight seconds.
 
 Set **Turbo duration** on Home before opening Race or Free drive. Choose **Off** or **1–5 seconds** for all drivers. The setting carries between modes until you quit. **Every normal preset allows the same 1,400 mm/s boost.** Set turbo to **Off** to keep drivers within the normal limit. **Reports** counts each vehicle's activations and the CSV records when and why each boost ended.
 

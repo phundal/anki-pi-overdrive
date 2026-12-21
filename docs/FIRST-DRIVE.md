@@ -31,7 +31,7 @@
 
 With one charged car, select **650** on Home and repeat the Free drive checks. Ease into R2 on a straight and brake earlier. Check that the car follows the curves and stops reliably. In **Reports**, compare the full throttle target, median reported speed and position gaps. Work up to **800**, then **1,000** after clean runs at the lower settings. Return to a lower setting if the vehicle slides or loses track readings. The limit applies to every player and resets to 1,000 when you reopen the app.
 
-For a [turbo test](../README.md#turbo-for-overtaking), try the simulator first. Choose **1,000** and set **Turbo duration** to **2 s**. Hold full R2 and tap **□** once. Watch the target change from 1,000 to 1,400 and back to 1,000 as the player card counts down. Release R2 or brake to end the boost early. Check **Reports** for the activation count and any gaps in position reports. Even the lowest normal preset allows a 1,400 mm/s boost. Leave turbo **Off** for a real car until you have tested that vehicle on the layout.
+For a [turbo test](../README.md#turbo-for-overtaking), try the simulator first. Choose **1,000** and set **Turbo duration** to **3 s**. Hold full R2 and tap **□** once. Watch the target change from 1,000 to 1,400 and back to 1,000 as the player card counts down. Tap **□** during the five-second cooldown and verify the target stays at 1,000. Tap again at **TURBO READY**. Release R2 or brake to end the boost early and start a fresh cooldown. Check **Reports** for the activation count and any gaps in position reports. Even the lowest normal preset allows a 1,400 mm/s boost. Leave turbo **Off** for a real car until you have tested that vehicle on the layout.
 
 ## Troubleshooting
 

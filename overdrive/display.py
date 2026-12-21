@@ -8,6 +8,7 @@ from time import monotonic
 
 import pygame as pg
 
+from .drive import TURBO_COOLDOWN
 from .protocol import LANES
 
 SIZE = 1280, 800
@@ -110,7 +111,7 @@ def driving_controls(c, keyboard):
                 "R2  Gas     L2  Brake     D-pad  Lane")
     if c.turbo_seconds:
         key = "B" if keyboard else "Square"
-        controls += f"     {key}  Turbo {c.turbo_seconds}s"
+        controls += f"     {key}  Turbo {c.turbo_seconds}s · Cooldown {TURBO_COOLDOWN}s"
     stop = "Space" if keyboard else "Options / Space"
     return controls + f"     {stop}  " + ("End check and stop all" if c.checking else "Stop all")
 
@@ -355,14 +356,23 @@ class Display:
             tag(s, f"P{i+1}", x+16, 551, hue)
             low = d and d.telemetry.battery_low
             device = "KEYS" if player.pad == "Keyboard" else "PAD" if player.pad else "OPEN"
-            boosting = d and d.turbo_until > now
-            if boosting:
-                remaining = d.turbo_until - now
-                device = f"TURBO {ceil(remaining*10)/10:.1f}s"
+            color = MUTED
+            if d and d.armed and not d.automatic and d.turbo_seconds:
+                if d.turbo_until > now:
+                    remaining = d.turbo_until - now
+                    device, color = f"TURBO {ceil(remaining*10)/10:.1f}s", AMBER
+                    fraction = remaining / d.turbo_seconds
+                elif d.turbo_ready_at > now:
+                    remaining = d.turbo_ready_at - now
+                    device, color = f"COOLDOWN {ceil(remaining*10)/10:.1f}s", COLORS[1]
+                    fraction = 1 - remaining / TURBO_COOLDOWN
+                else:
+                    device, color = "TURBO READY", MINT
+                    fraction = 1
                 box(s, x+16, 638, 164, 4, BORDER, 2)
-                box(s, x+16, 638, max(2, round(164*remaining/d.turbo_seconds)), 4, AMBER, 2)
+                box(s, x+16, 638, max(2, round(164*fraction)), 4, color, 2)
             text(s, "LOW BATTERY" if low else device, x+179, 551, 14,
-                 AMBER if low or boosting else MUTED, "mono", right=True)
+                 AMBER if low else color, "mono", right=True)
             unused = console.calibrate and console.race.phase != "Lobby" and not d
             label = "Unused" if unused else "Choose car" if player.pad else "No controller"
             text(s, d.vehicle.name if d else label,

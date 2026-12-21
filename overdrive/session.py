@@ -219,7 +219,7 @@ def summarize(path):
     checks = []
     current = None
     mode, last, warnings = "unknown", 0.0, []
-    speed_limit = turbo_seconds = None
+    speed_limit = turbo_seconds = turbo_cooldown = None
     turbo_speed = 800  # Earlier recordings had a fixed ceiling and logged only duration.
     with Path(path).open(newline="", encoding="utf-8") as source:
         rows = csv.DictReader(source)
@@ -236,6 +236,8 @@ def summarize(path):
                 turbo_speed = int(value)
             elif event == "turbo_seconds":
                 turbo_seconds = int(value)
+            elif event == "turbo_cooldown":
+                turbo_cooldown = int(value)
             elif event == "check_start":
                 if current and current.end is None:
                     current.finish(last, "Incomplete recording")
@@ -263,6 +265,8 @@ def summarize(path):
         lines.append(f"Full throttle target {speed_limit} mm/s")
         if turbo_seconds and speed_limit < turbo_speed:
             lines.append(f"Turbo target up to {turbo_speed} mm/s for {turbo_seconds}s")
+            if turbo_cooldown:
+                lines.append(f"Turbo cooldown {turbo_cooldown}s")
     if checks:
         lines.extend(check.summary(i) for i, check in enumerate(checks, 1))
         lines.append("Reporting counts drivers with a position reading while everyone had a positive speed command.")

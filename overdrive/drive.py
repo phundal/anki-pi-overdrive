@@ -12,7 +12,8 @@ from .discovery import Vehicle
 LOG = logging.getLogger("overdrive")
 DEAD_ZONE = 0.07
 TURBO_DURATIONS = (0, 1, 2, 3, 4, 5)
-DEFAULT_TURBO_SECONDS = 2
+DEFAULT_TURBO_SECONDS = 3
+TURBO_COOLDOWN = 5
 INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
 ACQUIRE_TIMEOUT = 0.6
@@ -35,6 +36,7 @@ class Drive:
         self.speed_limit = speed_limit
         self.turbo_seconds = turbo_seconds
         self.turbo_until = 0.0
+        self.turbo_ready_at = 0.0
         self.vehicle = vehicle
         self.telemetry = wire.Telemetry(charging=vehicle.charging)
         self.fault = fault
@@ -255,7 +257,8 @@ class Drive:
         now = monotonic()
         if (not self.armed or self.automatic or self.lost or self.closing or not self.ready
                 or self.need_stop or self.telemetry.charging or now - self.last_input > INPUT_TIMEOUT
-                or self.curve_limit or self.recovering or self.acquire_deadline is not None or self.turbo_until):
+                or self.curve_limit or self.recovering or self.acquire_deadline is not None
+                or self.turbo_until or now < self.turbo_ready_at):
             return ""
         if not self.turbo_seconds:
             return "Turbo is off. Set its duration on Home."
@@ -266,15 +269,18 @@ class Drive:
         self._manual_target(now)
         return ""
 
-    def _end_turbo(self, reason):
+    def _end_turbo(self, reason, now=None):
         if self.turbo_until:
+            # A late input frame must not lengthen a completed boost cycle.
+            end = min(self.turbo_until, monotonic() if now is None else now)
+            self.turbo_ready_at = end + TURBO_COOLDOWN
             self.turbo_until = 0.0
             self._report("turbo", reason)
 
     def _manual_target(self, now):
         # Recompute from the current triggers without refreshing the input watchdog.
         if self.turbo_until and now >= self.turbo_until:
-            self._end_turbo("expired")
+            self._end_turbo("expired", now)
         demand = max(0.0, min(1.0, (self.throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
         target = 0 if self.brake > DEAD_ZONE else 10 * round(self.effective_limit * demand / 10)
         self._target(min(target, self.curve_limit) if self.curve_limit else target, now)
@@ -291,7 +297,7 @@ class Drive:
                 raise ValueError("Conflicting maneuvers during curve assist.")
             if self.testing and (self.test_written != self.target or self.telemetry.battery_low):
                 raise ValueError("Unconfirmed speed step before curve assist.")
-            self._end_turbo("curve assist")
+            self._end_turbo("curve assist", now)
             self.request = 0
             self.curve_until = correction.deadline
             if self.testing:
@@ -320,10 +326,10 @@ class Drive:
             self.first_fix_grace = 0.0
             self.progress_fix = None
         if not self.automatic and (self.acquire_deadline is not None or self.recovering):
-            self._end_turbo("track recovery")
+            self._end_turbo("track recovery", now)
             target = min(target, CRAWL_SPEED)
         if not target:
-            self._end_turbo("brake" if self.brake > DEAD_ZONE else "throttle released")
+            self._end_turbo("brake" if self.brake > DEAD_ZONE else "throttle released", now)
         if target != self.target:
             self.target = target
             if not target:
