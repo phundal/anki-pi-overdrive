@@ -496,11 +496,13 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             for _ in range(4):
                 plug_in()
             await wait_for(lambda: len(controls.pads) == 4)
+            self.assertEqual([p.cursor for p in c.players], [0, 1, 2, 3])
             press(0, pg.CONTROLLER_BUTTON_RIGHTSHOULDER)
             self.assertTrue(c.check_view)
             for i, cursor in enumerate((0, 1, 3, 4)):
-                for _ in range(cursor):
+                for _ in range(cursor - c.players[i].cursor):
                     press(i, pg.CONTROLLER_BUTTON_DPAD_DOWN)
+                self.assertEqual(c.players[i].cursor, cursor)
                 press(i, pg.CONTROLLER_BUTTON_A)
                 if i in (0, 1):
                     group = c.players[:i+1]

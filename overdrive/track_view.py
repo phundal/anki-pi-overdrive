@@ -84,6 +84,8 @@ def instructions(view, c, p, warning):
         controls = "S / Triangle  Find cars     Up / Down  Select     Cross  Connect     T / Square  Review scan"
         if c.calibrate or c.keyboard:
             controls = "S  Find cars     Up / Down  Select     Enter  Connect     T  Review scan"
+    if c.multiplayer and c.host and r.phase == "Lobby":
+        controls = f"P{c.host.number}   /   " + controls
     prompt(view.canvas, c.message if warning else hint, 52, 686, 20, AMBER if warning else TEXT, "bold", limit=1175)
     prompt(view.canvas, controls, 34, 751, 18, MUTED, limit=1030)
     text(view.canvas, "Esc / Share   Home", 1246, 751, 18, MUTED, right=True)

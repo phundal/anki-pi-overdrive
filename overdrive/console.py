@@ -18,6 +18,10 @@ from .session import DriverCheck
 
 LOG = logging.getLogger("overdrive")
 
+# Keep player identity consistent across the garage, track, Home and light bars.
+PLAYER_COLORS = ("#63efc5", "#8cbcff", "#ffc475", "#dfacfe")
+COLOR_NAMES = ("Mint", "Blue", "Amber", "Purple")
+
 
 @dataclass
 class Player:
@@ -28,6 +32,8 @@ class Player:
     task: asyncio.Task | None = None
     gas: float = 0
     brake: float = 0
+    identify_until: float = 0
+    menu_hint_until: float = 0
 
     def sample(self, gas, brake, now):
         self.gas, self.brake = gas, brake
@@ -187,14 +193,47 @@ class Console:
             self.trace("", "warning" if warning else "info", message)
         LOG.info(message)
 
-    def attach(self, name):
-        player = next((p for p in self.players if not p.drive and
+    @property
+    def host(self):
+        """The lowest connected pad runs shared menus. Keyboard shortcuts stay available."""
+        return next((p for p in self.players if p.pad and p.pad != "Keyboard"), None)
+
+    @property
+    def multiplayer(self):
+        return not self.calibrate and sum(bool(p.pad) for p in self.players) >= 2
+
+    def shared_action(self, p, action):
+        """Gate shared controller actions only. Options is handled before routing."""
+        if action in ("scan", "lineup", "check_start", "check_view", "map", "home"):
+            return True
+        if self.track_step:
+            return True
+        if self.calibrate:
+            if self.race.single_vehicle and p.drive and action in ("prepare", "confirm"):
+                return False
+            return action not in ("mark", "up", "down", "release", "confirm") or (
+                action == "confirm" and self.race.phase in ("Test setup", "Complete"))
+        if action == "square":
+            return self.mapper.phase == "Lobby" and self.stopped
+        if action == "confirm":
+            return self.mapper.phase == "Finished" or (not p.drive and not self.cars)
+        return False
+
+    def available_cursor(self, player):
+        free = [i for i, car in enumerate(self.cars) if not car.charging and not self.owner(car)]
+        used = {p.cursor for p in self.players if p.pad and p is not player
+                and not (self.calibrate and p.pad == "Keyboard")}
+        return next((i for i in free if i not in used), free[0] if free else 0)
+
+    def attach(self, name, *, number=None):
+        player = next((p for p in self.players if (number is None or p.number == number) and not p.drive and
                        (not p.pad or self.calibrate and p.pad == "Keyboard")), None)
         if player:
             player.pad = name
-            self.focus = player
-            player.cursor = next((i for i, v in enumerate(self.cars) if not self.owner(v)), 0)
-            self.tell(f"Player {player.number} joined. Select a vehicle.")
+            if self.calibrate or not self.focus.pad or (self.host is player and not self.keyboard):
+                self.focus = player
+            player.cursor = self.available_cursor(player)
+            self.tell(f"P{player.number} · {COLOR_NAMES[player.number-1]} joined. Press L3 to identify.")
         return player
 
     def detach(self, player):
@@ -204,6 +243,9 @@ class Console:
             player.drive.close()
         player.pad = "Keyboard" if self.calibrate else ""
         player.gas = player.brake = 0
+        player.identify_until = player.menu_hint_until = 0
+        if self.focus is player:
+            self.focus = self.host or self.players[0]
 
     def owner(self, vehicle):
         return next((p for p in self.players if p.drive and p.drive.vehicle.key == vehicle.key), None)
@@ -251,10 +293,16 @@ class Console:
     async def _discover(self):
         try:
             cars = simulator.fleet() if self.demo else await discovery.scan()
+            previous = {p.number: self.cars[p.cursor].key for p in self.players
+                        if p.pad and 0 <= p.cursor < len(self.cars)}
             self.cars = cars
             self.scan_complete = True
+            indices = {car.key: i for i, car in enumerate(cars)}
             for p in self.players:
-                p.cursor = 0
+                p.cursor = indices.get(previous.get(p.number), -1) if p.pad else 0
+            for p in self.players:
+                if p.cursor < 0:
+                    p.cursor = self.available_cursor(p)
             if cars:
                 self.tell(f"Found {len(cars)}. Select a vehicle.")
             else:
@@ -300,8 +348,9 @@ class Console:
             self.scan()
             return
         vehicle = self.cars[player.cursor]
-        if self.owner(vehicle):
-            self.tell("Already claimed. Choose another vehicle.", True)
+        owner = self.owner(vehicle)
+        if owner:
+            self.tell(f"P{player.number} · Already claimed by P{owner.number}. Choose another vehicle.", True)
             return
         if vehicle.charging:
             self.tell("Lift the vehicle off its charger and rescan.", True)
@@ -327,7 +376,10 @@ class Console:
         self.tell(f"Connecting {vehicle.name} to player {player.number}…")
 
     def command(self, p, action):
-        self.focus = p
+        # The detail panel stays pinned. A second driver's buttons must not
+        # redirect a click or keyboard shortcut aimed at the other driver.
+        if not self.multiplayer:
+            self.focus = p
         drive = p.drive
         if action == "square":
             # A turbo tap just after a race fault must not open a scout scan
@@ -380,6 +432,9 @@ class Console:
         elif action == "release" and drive:
             if self.checking:
                 self.stop_all(f"P{p.number} released the vehicle.")
+            elif self.multiplayer and self.race and self.race.phase == "Lobby" and self.stopped:
+                self.race.entries.pop(p.number, None)
+                self.race.retry_reason = ""
             elif self.race or self.track_step:
                 self.stop_all("Vehicle released. Ready up again.")
             drive.close()

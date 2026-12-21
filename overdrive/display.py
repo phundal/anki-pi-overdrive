@@ -8,6 +8,7 @@ from time import monotonic
 
 import pygame as pg
 
+from .console import COLOR_NAMES, PLAYER_COLORS as COLORS
 from .drive import TURBO_COOLDOWN
 from .protocol import LANES
 
@@ -22,7 +23,6 @@ DIM = "#7d8da3"
 MINT = "#63efc5"
 AMBER = "#ffca75"
 RED = "#ff796e"
-COLORS = ("#63efc5", "#8cbcff", "#ffc475", "#dfacfe")
 PAINT = ("#fb7348", "#78afff", "#fbbf41", "#5ddcba", "#d8beff", "#e76b65")
 FACE_BUTTON = re.compile(r"\b(Cross|Circle|Square|Triangle)\b")
 
@@ -239,7 +239,9 @@ class Display:
         s = self.canvas
         box(s, 32, 98, 361, 554, CARD)
         text(s, "Garage", 54, 118, 25, TEXT, "bold")
-        text(s, f"{len(console.cars)} FOUND", 369, 126, 15, MUTED, "mono", right=True)
+        multi = console.multiplayer
+        heading = "L3  Find my pad" if console.host else f"{len(console.cars)} FOUND"
+        text(s, heading, 369, 124, 17, MUTED, "bold" if console.host else "mono", right=True)
         if not console.cars:
             for radius in (80, 54, 28):
                 pg.draw.circle(s, BORDER, (211, 308), radius, 2)
@@ -251,19 +253,44 @@ class Display:
             text(s, "Wake a vehicle and choose", 65, 469, 19, MUTED)
             text(s, "Cars or press S to find it.", 65, 496, 19, MUTED)
             return
+        cursors = [p for p in console.players if p.pad and not p.drive] if multi else []
         start = max(0, min(player.cursor-5, len(console.cars)-11))
-        for row, car in enumerate(console.cars[start:start+11]):
-            idx = row+start
+        visible = list(range(start, min(start+11, len(console.cars))))
+        if multi and len(console.cars) > 11:
+            # Pin outlying choices without scrolling another driver's row off the TV.
+            pinned = {p.cursor for p in console.players if p.pad}
+            visible = sorted(pinned | set([i for i in visible if i not in pinned][:11-len(pinned)]))
+        for row, idx in enumerate(visible):
+            car = console.cars[idx]
             y = 165 + 43 * row
             owner = console.owner(car)
-            chosen = idx == player.cursor
+            hovering = [p for p in cursors if p.cursor == idx]
+            chosen = bool(owner or hovering) if multi else idx == player.cursor
+            stripes = ([owner] if owner else []) + hovering if multi else [player]
             if chosen:
                 box(s, 44, y, 337, 40, SUB, 7)
-                box(s, 44, y+6, 4, 28, COLORS[player.number-1], 2)
+                for i, driver in enumerate(stripes):
+                    box(s, 44, y+6+i*28//len(stripes), 4, 28//len(stripes), COLORS[driver.number-1], 2)
             if not player.drive:
                 self.buttons.append((pg.Rect(44, y, 337, 40), ("select", idx)))
             icon = pg.transform.rotate(vehicle_icon(PAINT[idx%6], car.truck, 13 if car.truck else 17), -90)
             s.blit(icon, icon.get_rect(center=(78,y+20)))
+            if multi and chosen:
+                # Outlined badges are independent cursors. Solid means claimed.
+                right = 371
+                for driver in reversed(stripes):
+                    hue = COLORS[driver.number-1]
+                    taken = driver is owner
+                    right -= 37
+                    box(s, right, y+7, 36, 26, hue, 6, 0 if taken else 2)
+                    text(s, f"P{driver.number}", right+7, y+10, 16, BG if taken else hue, "bold")
+                    right -= 4
+                if right > 286:
+                    text(s, "DOCKED" if car.charging else car.tag, right-4, y+12, 14,
+                         AMBER if car.charging else MUTED, "mono", right=True)
+                    right -= 62
+                text(s, car.name, 111, y+8, 18, TEXT, "bold", limit=right-114)
+                continue
             text(s, car.name, 111, y+8, 18, TEXT, "bold" if chosen else "body", limit=148)
             if owner:
                 tag(s, f"P{owner.number}", 338, y+11, COLORS[owner.number-1])
@@ -344,18 +371,30 @@ class Display:
 
     def slots(self, console, now):
         s = self.canvas
-        for i, player in enumerate(console.players):
-            x = 413 + i * 213
+        drivers = [p for p in console.players if p.pad]
+        pair = not console.calibrate and len(drivers) == 2
+        width = 409 if pair else 196
+        for slot, player in enumerate(drivers if pair else console.players):
+            i = player.number - 1
+            x = 413 + slot * (width + 17)
             d = player.drive
             hue = COLORS[i] if player.pad else DIM
-            selected = console.focus == player
-            box(s, x, 535, 196, 117, CARD)
-            if selected:
-                box(s, x, 535, 196, 117, hue, 10, 2)
-            self.buttons.append((pg.Rect(x,535,196,117), ("focus",i)))
-            tag(s, f"P{i+1}", x+16, 551, hue)
+            identify = now < player.identify_until
+            denied = now < player.menu_hint_until and console.host
+            colored = player.pad and player.pad != "Keyboard"
+            box(s, x, 535, width, 117, SUB if identify else CARD)
+            if identify or (console.multiplayer and player.pad) or console.focus is player:
+                box(s, x, 535, width, 117, hue, 10, 5 if identify else 2)
+            self.buttons.append((pg.Rect(x,535,width,117), ("focus",i)))
+            box(s, x+16, 547, 40, 26, hue if player.pad else SUB, 6)
+            text(s, f"P{i+1}", x+25, 550, 16, BG if player.pad else DIM, "bold")
+            if pair and colored:
+                name = COLOR_NAMES[i] + ("   /   Menu" if player is console.host else "")
+                text(s, name, x+66, 549, 18, hue, "bold")
             low = d and d.telemetry.battery_low
-            device = "KEYS" if player.pad == "Keyboard" else "PAD" if player.pad else "OPEN"
+            device = "KEYS" if player.pad == "Keyboard" else "CONTROLLER" if colored else "OPEN"
+            if colored and not pair:
+                device = COLOR_NAMES[i].upper() + (" · MENU" if player is console.host else "")
             color = MUTED
             if d and d.armed and not d.automatic and d.turbo_seconds:
                 if d.turbo_until > now:
@@ -369,15 +408,31 @@ class Display:
                 else:
                     device, color = "TURBO READY", MINT
                     fraction = 1
-                box(s, x+16, 638, 164, 4, BORDER, 2)
-                box(s, x+16, 638, max(2, round(164*fraction)), 4, color, 2)
-            text(s, "LOW BATTERY" if low else device, x+179, 551, 14,
-                 AMBER if low else color, "mono", right=True)
+                box(s, x+16, 638, width-32, 4, BORDER, 2)
+                box(s, x+16, 638, max(2, round((width-32)*fraction)), 4, color, 2)
+            if denied:
+                device, color = f"P{console.host.number} MENU", AMBER
+            if identify:
+                device, color = "YOUR PAD", hue
+            text(s, "LOW BATTERY" if low else device, x+width-16, 551, 14,
+                 AMBER if low else color, "mono", right=True, limit=width-79)
             unused = console.calibrate and console.race.phase != "Lobby" and not d
             label = "Unused" if unused else "Choose car" if player.pad else "No controller"
+            preview = (console.cars[player.cursor] if console.multiplayer and player.pad
+                       and not d and console.cars and not console.scanner else None)
+            if preview:
+                label = preview.name
             text(s, d.vehicle.name if d else label,
-                 x+16, 580, 19, TEXT if player.pad else DIM, "bold", limit=167)
+                 x+16, 578, 21 if pair else 19, TEXT if player.pad else DIM, "bold", limit=width-32)
             detail = d.label if d else ("Select with D-pad" if player.pad else "Connect via USB")
+            if preview:
+                owner = console.owner(preview)
+                detail = (f"Taken by P{owner.number}" if owner else "On charger" if preview.charging
+                          else f"Choosing · {preview.tag}")
+                if owner or preview.charging:
+                    hue = AMBER
+            if console.track_step and console.host and colored and player is not console.host and not d:
+                label, detail = "Waiting for track", f"P{console.host.number} checks the map"
             if console.calibrate and not d:
                 detail = "" if unused else f"Key {i+1} to select"
             if console.track_step and d and d.ready:
@@ -389,7 +444,26 @@ class Display:
             if d and d.curve_limit:
                 detail = f"Curve assist · {d.target} mm/s"
                 hue = AMBER
-            text(s, detail, x+16, 610, 16, hue, limit=163)
+            action = ""
+            manual = pair and d and d.armed and not d.automatic
+            if pair and not console.track_step and console.mapper.phase == "Lobby":
+                if preview and not console.owner(preview) and not preview.charging:
+                    action = "Connect"
+                elif d and d.ready and not d.closing and console.race:
+                    detail = "Ready" if player.number in console.race.entries else "Connected"
+                    action = "Cancel" if player.number in console.race.entries else "Ready"
+            text(s, detail, x+16, 610, 16, hue, limit=width-(178 if manual or action else 32))
+            if manual:
+                for j, (label, amount, ink) in enumerate((("R2", player.gas, COLORS[i]),
+                                                          ("L2", player.brake, RED))):
+                    left = x+width-157 + 76*j
+                    text(s, label, left, 609, 15, MUTED, "mono")
+                    box(s, left+24, 615, 42, 7, BORDER, 3)
+                    if amount:
+                        box(s, left+24, 615, max(2, round(42*amount)), 7, ink, 3)
+            elif action:
+                key = "Enter" if player.pad == "Keyboard" else "Cross"
+                prompt(s, f"{key}  {action}", x+width-135, 609, 17, TEXT, "bold")
 
     def draw(self, c):
         s = self.canvas
@@ -444,6 +518,14 @@ class Display:
             hint = c.message
         elif c.scanner:
             hint = "Scanning nearby vehicles…"
+        elif c.multiplayer and c.host and not c.cars:
+            hint = f"P{c.host.number} presses Triangle to find cars. Press L3 on your pad to see your color."
+        elif c.multiplayer and c.cars and any(q.pad and not q.drive for q in c.players) and c.stopped:
+            hint = "Each player moves their own badge with Up / Down. Press Cross to connect. Solid badges are taken."
+        elif c.multiplayer and c.race and c.race.phase == "Lobby" and all(
+                q.drive and q.drive.ready and not q.drive.closing for q in c.race.drivers):
+            hint = (f"{len(c.race.entries)}/{len(c.race.drivers)} ready. Clear the track. "
+                    "Each driver presses Cross to ready up. The last press starts all cars.")
         elif not p.pad:
             hint = "Connect a PS4 controller by USB. Press S to scan."
         elif not c.cars:

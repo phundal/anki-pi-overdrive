@@ -1,4 +1,6 @@
 """Home, mode setup and offline reports share the driving display and inputs."""
+from time import monotonic
+
 import pygame as pg
 
 from .calibration import DEFAULT_LAPS, DEFAULT_SPEED
@@ -142,7 +144,7 @@ class Menu:
             if 0 <= index < len(TURBO_DURATIONS):
                 self.turbo_seconds = TURBO_DURATIONS[index]
 
-    def draw(self, view, pads):
+    def draw(self, view, pads, *, slots=None, identifying=None):
         s = view.canvas
         s.fill(BG)
         view.buttons.clear()
@@ -153,11 +155,24 @@ class Menu:
         view.button("F   TV", 1017, 21, 82, "tv")
         control(view, "Quit", 1111, 21, 137, "quit", height=40)
         box(s, 32, 81, 1216, 1, BORDER, 0)
+        if pads:
+            slots = slots or list(range(1, pads+1))
+            now = monotonic()
+            x = 991 - (57*len(slots) + 55)
+            text(s, "L3  Find my pad", x-19, 31, 17, MUTED, right=True)
+            for i, number in enumerate(slots):
+                hue = COLORS[number-1]
+                active = (identifying or {}).get(number, 0) > now
+                width = 103 if i == 0 else 48
+                box(s, x, 23, width, 36, hue if active else SUB, 8)
+                text(s, f"P{number}" + ("  Menu" if i == 0 else ""), x+13, 31, 17,
+                     BG if active else hue, "bold")
+                x += width + 9
+        elif not self.reports:
+            text(s, "0 CONTROLLERS", 991, 32, 15, MUTED, "mono", right=True)
         if self.reports:
             self.reports.draw(view)
             return s
-        text(s, f"{pads} CONTROLLER" + ("" if pads == 1 else "S"), 991, 32, 15,
-             MINT if pads else MUTED, "mono", right=True)
         text(s, "Choose a mode", 34, 114, 33, TEXT, "bold")
         for i, (key, (name, description, _)) in enumerate(MODES.items()):
             y = 181 + 136*i

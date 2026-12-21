@@ -84,7 +84,8 @@ async def window(console=None, fullscreen=False, display=0, *, options=None):
                 if transition and event.type not in (pg.CONTROLLERDEVICEADDED, pg.CONTROLLERDEVICEREMOVED,
                                                       pg.WINDOWFOCUSLOST, pg.WINDOWFOCUSGAINED):
                     continue
-                inputs.event(event)
+                if inputs.event(event):
+                    continue
                 if not inputs.active and event.type in (pg.KEYDOWN, pg.CONTROLLERBUTTONDOWN):
                     # Stop controls were handled above. Ignore TV and Home shortcuts.
                     continue
@@ -113,7 +114,8 @@ async def window(console=None, fullscreen=False, display=0, *, options=None):
                 current.poll()
                 frame = view.draw(current)
             else:
-                frame = menu.draw(view, len(inputs.pads))
+                frame = menu.draw(view, len(inputs.pads), slots=sorted(inputs.slots.values()),
+                                  identifying=inputs.identifying)
             viewport = frame.get_rect().fit(screen.get_rect())
             screen.fill(BG)
             if viewport.width and viewport.height:

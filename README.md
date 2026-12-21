@@ -6,7 +6,7 @@ Double-click **Trackside.command** to open the Home menu. Choose **Race**, **Fre
 
 Use the mouse, or navigate with the arrows or D-pad. **Return** or **Cross** moves through settings and activates the selected button. Use **Left / Right** to adjust a setting and **Esc** or **Circle** to back out of a submenu. **F** toggles full screen. Home and Reports work offline.
 
-During a session, click **Home**, press **Esc** or use **Share** on the controller. Trackside requests a stop, releases the vehicles and closes the log. The next session starts with a fresh garage. Race, Free drive and Calibration share a saved track across restarts. Always verify the cars have stopped before touching them. Click **Quit** on Home to close Trackside.
+During a session, click **Home**, press **Esc** or use **Share** on the controller marked **Menu**. Trackside requests a stop, releases the vehicles and closes the log. The next session starts with a fresh garage. Race, Free drive and Calibration share a saved track across restarts. Always verify the cars have stopped before touching them. Click **Quit** on Home to close Trackside.
 
 **Before using the laptop** check About This Mac. For a 15-inch Mid 2015 MacBook Pro, check [Apple’s battery recall](https://support.apple.com/15-inch-macbook-pro-battery-recall). If the serial number is eligible, Apple says to stop using the Mac until the battery is serviced.
 
@@ -139,6 +139,14 @@ Choose **Race → Real cars** or **Race → Simulator**, set **Scored laps** and
 
 #### Two drivers
 
+**Press L3** by clicking the left stick on either controller. Its badge lights up on Home or its player card highlights for two seconds in the lobby. Supported pads also vibrate briefly and use the player's color on the light bar. Trackside assigns **P1 mint**, **P2 blue**, **P3 amber** and **P4 purple**. The on-screen numbers work even if the controller has no adjustable light.
+
+The lowest-numbered connected pad carries the **Menu** label and controls shared settings, vehicle discovery, track checks and **Share**. If that controller disconnects, the next pad takes over the menu and keeps its number. In the simulator choose **Controllers only** for the same numbering as a real race. **Keyboard P1** reserves the first slot for the keyboard.
+
+![Two separate player cards and garage cursors for Thermo and Skull](docs/two-player-garage.png)
+
+After the track check, the menu driver presses **△** to find cars. Each driver uses **D-pad up/down** to move their own outlined badge and **✕** to connect. A solid badge means that driver has claimed the car. If both highlight the same car, the first to connect gets it. The other driver can keep browsing. Press **○** to release your own car in the lobby. During the race each card shows its own R2, L2 and turbo status. **Options** on either controller stops everyone.
+
 With two controllers in Race, Trackside always runs a formation lap, regardless of the Home setting. Each driver connects a different car. Leave both cars on the verified loop in the scan direction with room to move. They can start on different pieces. There is no need to stage them at the stripe.
 
 1. Check that both player cards show the correct cars. Clear the track and release both triggers. Each driver presses **✕** to ready up. **The second ready press starts both cars.**
@@ -227,7 +235,8 @@ Trackside shows the four face buttons as colored symbols in circles. Look for a 
 
 | Action | DualShock 4 | Keyboard |
 | --- | --- | --- |
-| Find nearby vehicles | Triangle | S |
+| Identify your player and color | L3 (click left stick) | |
+| Find nearby vehicles | Triangle on the Menu pad | S |
 | Switch lineup method before anyone is ready (one, three or four drivers) | L1 | L |
 | Accept the displayed track | Cross | Return |
 | Review a track scan, then start movement | Square, then Cross | T, then Return in keyboard practice or Calibration |
@@ -241,7 +250,7 @@ Trackside shows the four face buttons as colored symbols in circles. Look for a 
 | Change one lane | Tap D-pad left / right | Left / Right in demo |
 | Stop and disarm all | Options | Space |
 | Release this vehicle | Circle | Backspace in demo |
-| Return Home during a session | Share | Esc |
+| Return Home during a session | Share on the Menu pad | Esc |
 | Full screen | | F |
 
 Click a player card to inspect that driver. Each pad always controls its own vehicle, even when a different card is selected. Scan again after everyone releases their vehicle. Two vehicles with the same name have distinct local device IDs. The last six characters appear in the garage while unclaimed. A flash helps identify the selected model. Unknown models may appear as **Overdrive**.

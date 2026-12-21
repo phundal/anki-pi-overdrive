@@ -1,6 +1,8 @@
 """Use SDL game-controller mappings, independent of macOS joystick axis ordering."""
 from __future__ import annotations
 
+import ctypes
+from functools import lru_cache
 from time import monotonic
 
 import pygame as pg
@@ -27,6 +29,38 @@ CALIBRATION_KEYS = {pg.K_c: "prepare", pg.K_m: "mark", pg.K_TAB: "field", pg.K_p
 SLOTS = (pg.K_1, pg.K_2, pg.K_3, pg.K_4)
 PAD_ERRORS = (pg.error, RuntimeError)
 
+# More saturated versions of the TV colors so illuminated bars stay distinct.
+LIGHT_BARS = ((0, 215, 105), (0, 65, 255), (255, 115, 0), (180, 0, 255))
+
+
+@lru_cache(maxsize=1)
+def _led_api():
+    """Resolve SDL from the loaded pygame extension, never a separate SDL runtime."""
+    try:
+        sdl = ctypes.CDLL(controller.__file__)
+        lookup = sdl.SDL_GameControllerFromInstanceID
+        lookup.argtypes = [ctypes.c_int32]
+        lookup.restype = ctypes.c_void_p
+        supported = sdl.SDL_GameControllerHasLED
+        supported.argtypes = [ctypes.c_void_p]
+        supported.restype = ctypes.c_int
+        set_color = sdl.SDL_GameControllerSetLED
+        set_color.argtypes = [ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8]
+        set_color.restype = ctypes.c_int
+        return lookup, supported, set_color
+    except (AttributeError, OSError):
+        return None
+
+
+def light_bar(instance, number):
+    """Use the already open controller. Unsupported pads keep the TV indicator."""
+    api = _led_api()
+    if api is None:
+        return False
+    lookup, supported, set_color = api
+    handle = lookup(instance)
+    return bool(handle and supported(handle) and set_color(handle, *LIGHT_BARS[number-1]) == 0)
+
 
 def trigger(value):
     return max(0, min(value, 32767)) / 32767
@@ -36,6 +70,8 @@ class Inputs:
     def __init__(self, console):
         self.console = console
         self.pads = {}
+        self.slots = {}
+        self.identifying = {}
         self.active = True
         self.drag = self.pressed = None
         pg.joystick.init()
@@ -43,12 +79,30 @@ class Inputs:
         controller.set_eventstate(True)
         # SDL enqueues DEVICEADDED for controllers already present at init.
 
+    def _assign(self, instance, pad):
+        if instance not in self.slots:
+            self.slots[instance] = next(i for i in range(1, 5) if i not in self.slots.values())
+        number = self.slots[instance]
+        c = self.console
+        if c and c.keyboard:
+            number += 1  # Keyboard owns P1 only in keyboard practice.
+        if number > 4:
+            return None
+        player = c.attach(pad.name or "Controller", number=number) if c else None
+        if not c or player:
+            lit = light_bar(instance, number)
+            if c and c.trace:
+                c.trace("", "controller", f"P{number} · SDL {instance} · " +
+                        ("light bar set" if lit else "screen only"))
+        return player
+
     def bind(self, console):
-        """Keep SDL devices open while assigning fresh player slots per mode."""
+        """Keep each physical controller's number across Home and driving modes."""
         self.console = console
         self.drag = self.pressed = None
+        self.identifying.clear()
         for instance, (pad, joystick, _) in self.pads.items():
-            player = console.attach(pad.name or "Controller") if console else None
+            player = self._assign(instance, pad)
             self.pads[instance] = (pad, joystick, player)
 
     def warn(self, message):
@@ -70,13 +124,15 @@ class Inputs:
                 pad.quit()
                 self.warn("All four player slots are occupied.")
                 return
-            player = self.console.attach(pad.name or "Controller") if self.console else None
+            player = self._assign(instance, pad)
             self.pads[instance] = (pad, joystick, player)
         except PAD_ERRORS as e:
             self.warn(f"Could not open controller. Reconnect it. {e}")
 
     def remove(self, instance):
         record = self.pads.pop(instance, None)
+        self.slots.pop(instance, None)
+        self.identifying.pop(instance, None)
         if record:
             pad, _, player = record
             if player:
@@ -122,7 +178,7 @@ class Inputs:
                 if not player:
                     # A pad can reconnect while the old vehicle is still
                     # releasing its slot. Bind only after that slot is free.
-                    player = self.console.attach(pad.name or "Controller")
+                    player = self._assign(instance, pad)
                     if not player:
                         continue
                     self.pads[instance] = (pad, joystick, player)
@@ -140,7 +196,25 @@ class Inputs:
             p = self.console.players[0]
             p.sample(float(self.active and held[pg.K_UP]), float(self.active and held[pg.K_DOWN]), now)
 
+    def _identify(self, instance, *, denied=False):
+        pad, _, player = self.pads[instance]
+        until = monotonic() + 2
+        if player:
+            if denied:
+                player.menu_hint_until = until
+            else:
+                player.identify_until = until
+                player.menu_hint_until = 0
+        else:
+            self.identifying[self.slots[instance]] = until
+        if not denied:
+            try:
+                pad.rumble(.18, .3, 150)
+            except PAD_ERRORS:
+                pass
+
     def event(self, event):
+        """Return True for pad input already consumed before Home or Share handling."""
         if event.type == pg.CONTROLLERDEVICEADDED:
             self.add(event.device_index)
         elif event.type == pg.JOYDEVICEADDED:
@@ -150,10 +224,28 @@ class Inputs:
             self.remove(event.instance_id)
         elif event.type in (pg.WINDOWFOCUSLOST, pg.WINDOWFOCUSGAINED):
             self._focus_changed(event.type == pg.WINDOWFOCUSGAINED)
-        elif not self.console:
-            return
         elif event.type == pg.CONTROLLERBUTTONDOWN:
+            instance = getattr(event, "instance_id", None)
+            if event.button == pg.CONTROLLER_BUTTON_START and self.console:
+                if self.active or self.calibrating:
+                    self.console.stop_all()
+                return True
+            if not self.active or instance not in self.pads:
+                return bool(self.pads) or not self.active
+            if event.button == pg.CONTROLLER_BUTTON_LEFTSTICK:
+                self._identify(instance)
+                return True
+            if not self.console:
+                if self.slots[instance] != min(self.slots.values()):
+                    self._identify(instance, denied=True)
+                    return True
+                return
+            player = self.pads[instance][2]
+            if not player:
+                return True
             action = ACTIONS.get(event.button)
+            if event.button == pg.CONTROLLER_BUTTON_BACK:
+                action = "home"
             if not self.console.race and not self.console.track_step:
                 if event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
                     action = "check_view"
@@ -171,10 +263,14 @@ class Inputs:
                 test = self.console.race
                 if test.phase == "Sampling" or (test.phase == "Complete" and monotonic()-test.since < 2):
                     action = "mark"
-            if action == "stop" and (self.active or self.calibrating):
-                self.console.stop_all()
-            elif action and self.active and event.instance_id in self.pads and self.pads[event.instance_id][2]:
-                self.console.command(self.pads[event.instance_id][2], action)
+            host = self.console.host
+            if action and host and player is not host and self.console.shared_action(player, action):
+                self._identify(instance, denied=True)
+                return True
+            if action and action != "home":
+                self.console.command(player, action)
+        elif not self.console:
+            return
         elif event.type == pg.KEYDOWN and not getattr(event, "repeat", False):
             if event.key == pg.K_SPACE:
                 self.console.stop_all()
@@ -279,5 +375,7 @@ class Inputs:
         for pad, _, _ in self.pads.values():
             pad.quit()
         self.pads.clear()
+        self.slots.clear()
+        self.identifying.clear()
         controller.quit()
         pg.joystick.quit()
