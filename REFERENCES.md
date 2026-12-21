@@ -20,11 +20,34 @@ The program records incoming (`rx`) and outgoing (`tx`) packets as hexadecimal t
 
 The report counts zero-speed writes during setup and shutdown as well as braking. The gap metric measures intervals between position reports while positive speed has been requested. It includes time to the first reading and time from the last reading to a stop. The logs remain local and include the short vehicle tag, player number, input changes, packet contents and faults.
 
-## Race starts
+## Track mapping and timing
 
-The supported oval uses the order of the two printed codes described in [Overdrive Arena’s track model](https://github.com/Leicas/overdrive-arena/blob/main/anki/track.py). In the expected direction, piece 34 marks the approach and piece 33 marks the line. The initial line reading anchors the circuit. A valid return needs two curves, an opposite straight, two more curves and a 34 → 33 crossing. Regular extensions are allowed on the straights. Identical adjacent curve IDs require a transition report between them. Repeated location reports alone cannot advance the turn count.
+[Overdrive Arena’s protocol decoder](https://github.com/Leicas/overdrive-arena/blob/main/anki/protocol.py) documents the firmware 11866 transition packet. In a 16-byte `0x29` body, bytes 14 and 15 are left and right wheel travel in cm over the section just exited. The [track model](https://github.com/Leicas/overdrive-arena/blob/main/anki/track.py) places the finish boundary between codes 34 and 33. The two codes share one physical straight. The app uses the observed section lengths for the drawing.
 
-Formation requests 300 mm/s, reducing to 180 mm/s on the final approach. These starting values need physical calibration. Each vehicle stops separately at its return to the line. Formation times out after 45 seconds and the two-second position watchdog remains active. The race starts only after every entry is stationary at the line and the countdown completes. A physical driver must check alignment because optical samples can cease when a car stops. Throttle during countdown cancels the countdown. The first departure and the formation lap have no effect on scored laps.
+The initial filters below reflect a single test oval and vehicle. They require further calibration for other vehicles, particularly trucks. The wheel difference is absolute, with larger right travel indicating a left turn.
+
+| Section | Mean wheel travel in cm | Difference in cm |
+| --- | --- | --- |
+| Approach (34) | 30–38 | 0–3 |
+| Departure (33) | 18–26 | 0–3 |
+| Ordinary straight | 50–62 | 0–3 |
+| Quarter turn | 29–58 | 5–13 |
+
+A scan anchors at 33 or an observed 34 followed by the short departure. A first partial section may be shorter. Thereafter a scan requires regular tile IDs and matching wheel geometry. One transition advances one slot. Identical neighboring IDs stay distinct, and repeated optical fixes do not advance the slot. Each tile occupies a square cell. Reject overlap, an unsupported code, conflicting geometry or a return that fails to close at the original connector and heading. The display orientation is relative to the stripe.
+
+### Scoring
+
+With a verified map, require the correct sequence of wheel sections and optical agreement wherever codes are available, with at least half the ordinary sections identified optically. Only a full return earns a lap. The host timestamps the line at the approach exit. Confirmation may arrive later.
+
+- **Optical** requires a matching 33 reading following the mapped approach exit.
+- **Approach + wheels** requires a 34 reading and both short wheel sections in order when 33 is missed.
+- **Wheel pair + next tile** requires both short sections and a timely matching optical fix on the first tile after the stripe when both codes are missed. Disarming clears pending evidence.
+
+The dashboard interpolates within one section and grays out stale fixes. Projection and elapsed time never add laps. Pending evidence on another driver's final lap blocks an automatic winner. The number of confirmed circuits in a replay can include free driving. A verified scan supplies the map for all drivers in that session. Reconnects and disarms start new runs with no carried progress.
+
+### Formation and lineup
+
+Scanning and formation request 300 mm/s and reduce to 180 mm/s on the return approach. Parking requires an actual 34 reading and its matching boundary after a closed circuit. The stop request goes out on that boundary, before waiting for the next 33 reading. These values need physical calibration. Each automatic phase has a 45-second limit. A two-second optical watchdog remains active under power. Each driver checks the stopped vehicle and confirms alignment because stationary vehicles may stop sending positions. Early throttle cancels the countdown. The scan, formation and initial departure earn no race laps.
 
 ## Runtime and hardware
 

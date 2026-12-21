@@ -125,6 +125,9 @@ class Console:
                 error = player.drive.arm()
                 self.tell(error or f"Player {player.number} enabled. Use the triggers to drive.", bool(error))
             return
+        if self.race and self.race.phase != "Lobby":
+            self.tell("Wait until the lobby to select another vehicle.", True)
+            return
         if not self.cars:
             self.scan()
             return
@@ -145,6 +148,7 @@ class Console:
         drive = Drive(vehicle, self.stop_all, self.trace)
         if self.race:
             drive.on_position = lambda t: self.race.position(player, t)
+            drive.on_transition = lambda t: self.race.transition(player, t)
         if self.trace:
             self.trace(vehicle.tag, "claim", f"P{player.number} {vehicle.name}")
         player.drive = drive
@@ -160,6 +164,8 @@ class Console:
             self.stop_all()
         elif action == "scan":
             self.scan()
+        elif action == "map" and self.race:
+            self.race.request_scan(p)
         elif action == "confirm":
             self.choose(p)
         elif action == "release" and drive:

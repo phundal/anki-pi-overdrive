@@ -37,6 +37,7 @@ class Drive:
         self._client = None
         self._verified = False
         self.on_position = None
+        self.on_transition = None
         self.automatic = False
 
     def _report(self, kind, value):
@@ -60,6 +61,8 @@ class Drive:
                 self.fault(f"{self.vehicle.name} lost the track")
             elif t.reports != previous and self.on_position:
                 self.on_position(t)
+            elif op == 0x29 and len(body) >= 2 and self.on_transition:
+                self.on_transition(t)
 
     def _disconnect(self, _):
         self.lost = True

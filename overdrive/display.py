@@ -197,6 +197,10 @@ class Display:
 
     def details(self, c, p, now):
         s = self.canvas
+        if c.race and (c.race.phase == "Scanning" or c.race.track):
+            from .map_view import race_panel
+            race_panel(s, c, now)
+            return
         box(s, 413, 98, 835, 419, CARD)
         d = p.drive
         car = d.vehicle if d else (c.cars[p.cursor] if c.cars else None)
@@ -238,24 +242,8 @@ class Display:
         race = c.race
         tag(s, race.phase.upper() if race else "LANE POSITION", 839, 125, MINT if race else MUTED)
         text(s, f"{t.reports if t else 0} REPORTS", 1221, 125, 14, MUTED, "mono", right=True)
-        if race and (race.phase in ("Countdown", "Finished")
-                     or (race.phase == "Racing" and now - race.since < 1.25)):
-            box(s, 839, 165, 382, 326, "#193736", 10)
-            title, subtitle = "GO", "Take control"
-            if race.phase == "Countdown":
-                title, subtitle = str(race.count()), "Hold at the line"
-            elif race.phase == "Finished":
-                title, subtitle = f"P{race.winner}", "Race winner"
-            for value, center, size, color, style in (
-                    (title, 309, 164, MINT, "big"), (subtitle, 434, 24, TEXT, "bold")):
-                glyph = font(size, style).render(value, True, color)
-                s.blit(glyph, glyph.get_rect(center=(1030, center)))
-        else:
-            lane = t.lane if fresh else None
-            if race and race.phase == "Lineup" and p.number in race.entries:
-                lane = race.entries[p.number].lane
-                tag(s, "LINEUP LANE", 839, 143)
-            road(s, 839, 165, 382, 326, car, lane, self.distance, PAINT[p.cursor%6])
+        road(s, 839, 165, 382, 326, car, t.lane if fresh else None,
+             self.distance, PAINT[p.cursor%6])
 
     def slots(self, console):
         s = self.canvas
@@ -294,7 +282,7 @@ class Display:
         badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
         pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
         tag(s, badge, 762, 33, AMBER if c.demo else MINT)
-        self.button("S   Scan", 901, 21, 104, "scan")
+        self.button("S   Cars" if c.race else "S   Scan", 901, 21, 104, "scan")
         self.button("F   TV", 1017, 21, 82, "tv")
         self.button("Space   Stop", 1111, 21, 137, "stop", "#48272d", "#ffaaa2")
         box(s, 32, 81, 1216, 1, BORDER, 0)
@@ -336,7 +324,9 @@ class Display:
                     if p.pad == "Keyboard" else
                     "R2  Gas     L2  Brake     D-pad  Lane     Cross  Connect / arm     Circle  Release     Triangle  Scan")
         if c.race:
-            controls = controls.replace("Connect / arm", "Connect / ready")
+            controls = ("T  Map track     Enter  Confirm / ready     Up  Gas     Down  Brake     Left / Right  Lane     Backspace  Release"
+                        if p.pad == "Keyboard" else
+                        "Square  Map track     Cross  Confirm / ready     Triangle  Cars     R2  Gas     L2  Brake     D-pad  Lane     Circle  Release")
         text(s, controls, 34, 751, 18, MUTED)
         text(s, "Esc   Quit", 1246, 751, 18, MUTED, right=True)
         return s

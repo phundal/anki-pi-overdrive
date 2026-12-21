@@ -1,0 +1,323 @@
+"""Optical fixes identify tiles. Wheel reports delimit them and determine turn direction."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from math import cos, sin, pi, ceil
+
+from . import protocol as w
+
+# Conservative windows around the two short sections and regular pieces on
+# the test oval. Reject the gaps between these ranges instead of guessing.
+def wheel_kind(wheels: tuple[int, int] | None) -> str:
+    if wheels is None:
+        raise ValueError("No wheel distances. Check the firmware and rescan.")
+    left, right = wheels
+    mean = (left + right) / 2
+    delta = left - right
+    if 5 <= abs(delta) <= 13 and 29 <= mean <= 58:
+        return "L" if delta < 0 else "R"
+    if abs(delta) <= 3:
+        if 18 <= mean <= 26:
+            return "F"
+        if 30 <= mean <= 38:
+            return "A"
+        if 50 <= mean <= 62:
+            return "S"
+    raise ValueError(f"Ambiguous wheel distances {left}/{right} cm. Check the track.")
+
+
+@dataclass(frozen=True)
+class Section:
+    piece: int
+    kind: str
+    reverse: bool = False
+
+    def __post_init__(self):
+        valid = ((self.kind in ("L", "R") and self.piece in w.CURVES)
+                 or (self.kind == "S" and self.piece in w.STRAIGHTS)
+                 or (self.kind == "F" and self.piece == w.LINE)
+                 or (self.kind == "A" and self.piece == w.APPROACH))
+        if not valid:
+            raise ValueError("Optical code and wheel geometry disagree. Rescan.")
+
+    @property
+    def mm(self):
+        return {"A": 340, "F": 220, "S": 560}.get(self.kind, pi * 140)
+
+
+@dataclass(frozen=True)
+class Circuit:
+    sections: tuple[Section, ...]
+    path: tuple = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        s = self.sections
+        if (not 7 <= len(s) <= 65 or s[0].kind != "F" or s[-1].kind != "A"
+                or any(p.kind in ("A", "F") for p in s[1:-1])):
+            raise ValueError("Expected a single start straight and a complete circuit.")
+        object.__setattr__(self, "path", self.layout(self.tiles, closed=True))
+
+    @staticmethod
+    def layout(tiles, closed=False):
+        # Walk square tile cells from the start, heading east. Midpoints are
+        # the connectors. The exit must meet the entrance with the same heading.
+        x = y = 0
+        dx, dy = 1, 0
+        used, path = set(), []
+        for tile in tiles:
+            if (x,y) in used:
+                raise ValueError("The map overlaps. Check the track and rescan.")
+            used.add((x,y))
+            path.append((x, y, dx, dy, tile.kind))
+            if tile.kind == "L":
+                dx, dy = dy, -dx
+            elif tile.kind == "R":
+                dx, dy = -dy, dx
+            x, y = x+dx, y+dy
+        if closed and (x, y, dx, dy) != (0, 0, 1, 0):
+            raise ValueError("The loop did not close. Check the track and rescan.")
+        return tuple(path)
+
+    @property
+    def tiles(self):
+        # F and A share one physical straight.
+        return self.sections[:-1]
+
+    @property
+    def description(self):
+        return "34/33 " + " ".join(f"{s.piece}{s.kind}" for s in self.tiles[1:])
+
+    def point(self, i, fraction, offset=0.0):
+        """Point on a physical tile in grid units. Positive offset is driver right."""
+        return self.coordinate(self.path[i], fraction, offset)
+
+    @staticmethod
+    def coordinate(tile, fraction, offset=0.0):
+        x, y, dx, dy, kind = tile
+        if kind not in ("L","R"):
+            return x + (fraction-.5)*dx - offset*dy, y + (fraction-.5)*dy + offset*dx
+        sign = 1 if kind == "R" else -1
+        a = fraction*pi/2
+        radius = .5 - sign*offset
+        u, v = radius*sin(a)-.5, sign*(.5-radius*cos(a))
+        return x + u*dx - v*dy, y + u*dy + v*dx
+
+    def location(self, index, fraction, offset=0.0):
+        section = self.sections[index]
+        if section.kind == "A":
+            return self.point(0, fraction*340/560, offset)
+        if section.kind == "F":
+            return self.point(0, (340+fraction*220)/560, offset)
+        return self.point(index, fraction, offset)
+
+
+@dataclass(frozen=True)
+class Pass:
+    at: float
+    evidence: str
+    missed: int
+    confirmed_at: float
+
+
+def fraction(t: w.Telemetry) -> float:
+    if t.piece in w.CURVES:
+        index, count = (t.location % 2, 2) if t.location < 20 else ((t.location-20) % 3, 3)
+    else:
+        count = {w.LINE: 1, w.APPROACH: 2}.get(t.piece, 3)
+        index = t.location % count
+    f = (index + .5) / count
+    return 1-f if t.flags & 0x40 else f
+
+
+class Navigator:
+    """Build a course or follow a verified one. Feed one notification at a time.
+
+    The cursor points at the section under the reader. An exit packet belongs
+    to that section. Only a matching exit can advance it. Never score a timer.
+    """
+    def __init__(self, circuit=None, *, staged=False, park=False):
+        self.circuit = circuit
+        self.park = park
+        self.scan = []
+        self.index = None
+        self.observed = None
+        self.seeking = 0
+        self.staged = staged
+        self.awaiting = False
+        self.stripe_time = None
+        self.approach = False
+        self.pending = None
+        self.last_fix = self.last_exit = None
+        self.missing = self.hits = 0
+        self.progress = 0.0
+        self.last_index = None
+        self.last_fraction = 0.0
+        self.last_raw = None
+        self.last_boundary = None
+        self.approaching = None
+
+    @property
+    def expected(self):
+        if self.circuit and self.index is not None:
+            return self.circuit.sections[self.index]
+        return None
+
+    def _complete(self, now, evidence):
+        # The 34 exit is the line. Confirmation can be a section later.
+        result = Pass(self.stripe_time, evidence, self.missing, now)
+        self.awaiting = False
+        self.stripe_time = None
+        self.missing = self.hits = 0
+        return result
+
+    def position(self, t):
+        now = t.last_position
+        if t.lane is None or t.flags is None or t.flags & 0x20:
+            raise ValueError("Unknown or reverse code. Check placement and direction.")
+        if (self.pending or self.awaiting) and self.last_fix is not None and now - self.last_fix > 2:
+            raise ValueError("No timely optical confirmation of the line.")
+        self.last_fix = now
+        optical = (t.piece, bool(t.flags & 0x40))
+        if self.observed and self.observed != optical:
+            raise ValueError("Missing piece boundary. Check the direction and rescan.")
+        if (self.seeking == 1 and self.last_boundary is None and not self.observed
+                and self.index == 1 and t.piece == w.LINE):
+            # A short first exit from a parked reader could have been the
+            # remaining part of 34. A live 33 disambiguates that departure.
+            self.index = 0
+        if self.index is None:
+            if self.approaching and t.piece != w.LINE:
+                raise ValueError("No stripe after the start approach. Check the scan direction.")
+            if t.piece == w.LINE:
+                if self.seeking and not self.approaching:
+                    raise ValueError("Missing start approach. Check direction.")
+                self.index = 0
+            elif self.staged and self.seeking == 0 and self.circuit and t.piece == self.circuit.sections[1].piece:
+                # A reader already over the stripe can miss the departure half.
+                self.index = 1
+        expected = self.expected
+        if expected and (expected.piece, expected.reverse) != optical:
+            raise ValueError(f"Expected piece {expected.piece}, saw {t.piece}. Check direction or rescan.")
+        self.observed = optical
+        self.last_index, self.last_fraction = self.index, fraction(t)
+        self.progress = self.last_fraction
+        if self.pending:
+            self.pending = None
+            return self._complete(now, "wheel pair + next tile")
+        if self.awaiting and t.piece == w.LINE:
+            if self.circuit is None:
+                self.circuit = Circuit(tuple(self.scan))
+            return self._complete(now, "optical")
+        return None
+
+    def transition(self, t):
+        now = t.last_transition
+        if self.last_exit is not None and now - self.last_exit < .12:
+            if t.wheels == self.last_raw:
+                return None
+            raise ValueError("Overlapping boundary reports. Check the track.")
+        self.last_exit, self.last_raw = now, t.wheels
+        if self.pending:
+            raise ValueError("Missed the segment after a possible crossing.")
+        obs, self.observed = self.observed, None
+        # The first exit may represent only the part of the tile after the
+        # parked reader. Do not use it to score or estimate tile length.
+        if self.index is None:
+            self.seeking += 1
+            if self.approaching:
+                if self.approaching[1] is not None and wheel_kind(t.wheels) == "F" and not obs:
+                    if self.circuit is None:
+                        # The two zones are printed on a single tile. The
+                        # observed approach supplies its parsing direction.
+                        self.scan.append(Section(w.LINE, "F", self.approaching[1]))
+                    self.last_boundary = now
+                    self.index = 1
+                    return None
+                raise ValueError("Missed the initial stripe. Stage just behind it and retry.")
+            self.approaching = obs if obs and obs[0] == w.APPROACH else None
+            if not obs and self.seeking == 1 and t.wheels:
+                left, right = t.wheels
+                if abs(left-right) <= 3 and 1 <= (left+right)/2 <= 26:
+                    if self.circuit:
+                        self.index = 1
+                    else:
+                        # A partial first exit has no known length. Require
+                        # an actual 33 before accepting the first scan tile.
+                        self.approaching = (w.APPROACH, None)
+                    return None
+            if not self.circuit and not self.approaching:
+                raise ValueError("Begin the scan on the start straight just before the stripe.")
+            if self.seeking > (len(self.circuit.sections) if self.circuit else 64):
+                raise ValueError("No start stripe in one circuit. Place the car at the line.")
+            return None
+        if self.index == 0 and not self.awaiting and obs and self.last_boundary is None:
+            if not t.wheels or abs(t.wheels[0]-t.wheels[1]) > 3 or not 0 < sum(t.wheels)/2 <= 26:
+                raise ValueError("Invalid first start-line boundary.")
+            kind = "F"
+        else:
+            kind = wheel_kind(t.wheels)
+        self.last_boundary = now
+        if self.expected and self.expected.kind != kind:
+            raise ValueError(f"Wheel geometry {kind} conflicts with mapped {self.expected.kind}.")
+        if obs:
+            section = Section(obs[0], kind, obs[1])
+        elif self.circuit is None and kind == "F" and self.awaiting and self.approach:
+            self.circuit = Circuit(tuple(self.scan))
+        elif self.circuit is None:
+            raise ValueError("A scan tile had no optical ID. Clean the track and retry.")
+        elif kind != "F":
+            self.missing += 1
+        if self.circuit is None:
+            if len(self.scan) >= 65 or (kind == "F" and self.scan):
+                raise ValueError("Invalid start sequence. Rescan the circuit.")
+            self.scan.append(section)
+            if kind != "A":
+                Circuit.layout(self.scan)
+        if kind in ("S","L","R") and obs:
+            self.hits += 1
+        result = None
+        if kind == "A":
+            self.stripe_time = now
+            if self.circuit is None:
+                Circuit(tuple(self.scan))  # geometry must close before accepting the stripe
+            elif self.hits < ceil((len(self.circuit.sections)-2) / 2):
+                raise ValueError("Too few optical checks to verify the lap.")
+            self.index = 0
+            self.awaiting = True
+            self.approach = bool(obs)
+            if self.park:
+                if not obs or self.last_fix is None or now - self.last_fix > 2:
+                    raise ValueError("No fresh approach code at the line. Reposition and retry.")
+                if self.circuit is None:
+                    self.circuit = Circuit(tuple(self.scan))
+                # Brake here. Waiting for a code on the far half would
+                # drive much of a car length beyond the start line.
+                return self._complete(now, "grid stop")
+        elif kind == "F":
+            if self.awaiting:
+                if self.last_fix is None or now-self.last_fix > 2:
+                    raise ValueError("Optical signal stale at the line.")
+                if self.approach:
+                    result = self._complete(now, "approach + wheels")
+                else:
+                    # The two short wheel segments alone are insufficient.
+                    # Require the correct first tile after the line as well.
+                    self.pending = self.stripe_time
+            self.index = 1
+        else:
+            self.index += 1
+        self.progress = 0.0
+        return result
+
+    def marker(self, t, now):
+        """Predict within one section for display only. Freeze on stale fixes."""
+        if not self.circuit or self.last_index is None:
+            return None
+        age = max(0, now-t.last_position)
+        stale = age > 1.2 or t.on_track is False
+        if stale:
+            return self.last_index, self.last_fraction, True
+        interval = now - max(t.last_position, t.last_transition)
+        mm = self.circuit.sections[self.index].mm
+        f = min(1, self.progress + max(0,interval) * (t.measured or 0) / mm)
+        return self.index, f, False

@@ -1,6 +1,6 @@
 # Trackside · Anki Overdrive on Mac
 
-Use **Trackside.command** for a free drive and **Race.command** for the oval race. Try one wired DualShock 4 and a regular car first. Repeat with a truck before trying more drivers. Up to four drivers can claim separate vehicles.
+Use **Trackside.command** for a free drive and **Race.command** for track scanning and racing. Try one wired DualShock 4 and a regular car first. Repeat with a truck before trying more drivers. Up to four drivers can claim separate vehicles.
 
 **Before using the laptop** check About This Mac. For a 15-inch Mid 2015 MacBook Pro, check [Apple’s battery recall](https://support.apple.com/15-inch-macbook-pro-battery-recall). If the serial number is eligible, Apple says to stop using the Mac until the battery is serviced.
 
@@ -17,26 +17,41 @@ The screenshot shows illustrative vehicles and readings. Your garage is populate
 
 ## Start a race from the line
 
-**Try it in simulation first.** Run `bash Demo.command --race --laps 1`. Press Return with the arrows released to start formation. The simulator handles lineup and confirmation. Hold Up after GO. For real controllers with simulated vehicles, add `--pads-only`.
+**Try the whole sequence without Bluetooth.** Run `bash Demo.command --race --laps 1`. Wait for Ready, press **T**, then **Return** to send the simulated car around the track. Once the map appears and the car stops, press **Return** again to start formation. The simulator confirms the grid. Hold Up after GO. For real controllers with simulated vehicles, add `--pads-only` and follow the pad controls below.
 
 ![Four simulated drivers on the starting grid](docs/countdown.png)
 
-For a physical test, first check that the **REPORTS** counter increases and the piece number changes while driving in **Trackside.command**. The position sensor is essential. Exit that window with Esc before opening **Race.command**.
+For a hardware test, first verify that **REPORTS** increases and the piece number changes in **Trackside.command**. Quit with Esc. Open **Race.command** for five scored laps or run `bash Race.command --laps 1` for a short trial.
 
-1. Use the flat oval with the start/finish straight opposite a regular straight and two curves at each end. Stage the cars just before the stripe in separate lanes, facing the same direction. Leave room for trailers. Power Zones and jumps are unsupported.
-2. Connect all controllers before anyone marks ready. Each connected pad occupies a player slot. Scan with Triangle, select with D-pad up/down and press Cross to connect. Confirm the light flash on the correct vehicle.
-3. **Stand clear. The last ready press starts automatic movement.** Each driver releases both triggers and presses Cross to mark ready. A ready driver can press Cross again to withdraw while waiting. For one driver, the ready press starts movement immediately.
-4. The cars find the stripe, run **one unscored formation lap**, slow on the approach and brake at the line. They hold their lanes. Starting elsewhere adds a roll to the stripe first. L2 during formation, Options or Space cancels the start for everyone.
-5. Verify **all vehicles have stopped** before touching the track. Check each nose is at the stripe in its indicated lane. Align by hand if needed. Each physical driver presses Cross to confirm. A conflicting track reading blocks the countdown. If the lane or location cannot be verified, press Space and retry the drive test.
-6. Keep both triggers released for **3 – 2 – 1**. At **GO**, use R2 to drive. The initial departure earns no lap. The first driver to complete the chosen number of circuits wins and all cars receive a stop request. Press Cross for a rematch, then ready up again for a fresh formation lap.
+1. Build a flat loop with one start/finish straight. Start with one straight opposite it and two curves at each end. Use ordinary straights and curves only. Leave out Power Zones, jumps, crossings and bridges.
+2. **Find vehicles with Triangle.** Connect the USB controllers, wake the vehicles and scan once. Select the scout with D-pad up/down, press Cross (X) to connect and verify the lights. Wait for Ready. Every connected controller needs a vehicle before formation.
+3. **Map with Square, then Cross.** Place only the scout on the start straight a little before the stripe, facing from code 34 toward 33. Release both triggers. Square opens setup. **Cross starts automatic movement.** Keep clear during the low-speed scan. The map builds one tile at a time. The scout requests a stop on returning to the stripe. Check the displayed layout and direction. If needed, restage and rescan. The last good map stays in memory until you quit or successfully replace it. Rescan after changing the layout.
+4. **Start formation with Cross.** Once stopped, place all entrants just before the stripe in separate lanes facing the same direction. Leave room for trailers. Connect remaining vehicles. Each player releases both triggers and presses Cross to mark ready. Press again to withdraw while waiting. **The last ready press starts automatic movement immediately**, including in a one-player race.
+5. Cars make **one unscored formation lap** in their current lanes. Each slows on approach and requests a stop at the stripe. Verify all vehicles have physically stopped before touching the track. Align each nose at the stripe in its indicated lane by hand if needed. Each driver presses Cross to confirm. Conflicting lane or position evidence blocks the countdown. If it persists, press Space, check placement and repeat formation.
+6. Keep both triggers released for **3 – 2 – 1**. Use R2 at **GO**. The initial departure earns zero laps. The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Cross after a win returns to the lobby for another formation lap.
 
-The default is five scored laps. Run `bash Race.command --laps 3` for three. The live grid is experimental. A stop request cannot guarantee a physical stop, especially after a radio disconnect. Finish order uses receipt time on the Mac, so review very close finishes.
+**Options or Space requests a stop for everyone.** L2 also cancels scanning and formation. During racing L2 brakes only your own vehicle. A stop request cannot guarantee a physical stop after a radio disconnect. Watch all vehicles and wait for them to stop.
+
+![Simulated five-lap race on a measured six-piece oval](docs/race-map.png)
+
+The numbers locate players on the map. Gray markers during driving indicate the last known position. Movement between codes is estimated for display. Each lap requires the ordered course and evidence at the line. Recovered laps use extra sensor evidence when a printed code is missing. Finish timing depends on Bluetooth delivery, so check close results against the log.
+
+## Analyze a saved drive
+
+Open **Last Report.command** to review the latest hardware session. To reconstruct a particular drive and save an image, substitute the actual CSV filename and a new PNG name.
+
+```sh
+./Trackside.command --report logs/trial.csv --map-output logs/trial-map.png
+```
+
+Reports run offline. The text includes all vehicles, the ordered track, elapsed line and confirmation times, and crossings held for review. The PNG shows the vehicle with the most supported circuits. A free-drive capture needs a complete clean circuit starting at the start straight to establish its map. Scan and formation stops are listed separately. Practice circuits are shown separately from any race result.
 
 ## Controls
 
 | Action | DualShock 4 | Keyboard |
 | --- | --- | --- |
 | Find nearby vehicles | Triangle | S |
+| Set up a track scan in Race | Square, then Cross to move | T, then Return in demo |
 | Select an available vehicle | D-pad up / down | Up / Down in demo |
 | Connect and flash lights | Cross | Return in demo |
 | Enable driving after Ready | Cross with triggers released | Return with arrows released in demo |
@@ -56,7 +71,7 @@ Click a player card to inspect that driver. Each pad always controls its own veh
 - One connection at a time during setup, then up to four simultaneous control sessions. One pad per vehicle. Unplugging an assigned controller, losing focus, losing a link, a stalled input loop or missing position updates under throttle requests a stop for reachable vehicles.
 - Each live session creates a timestamped CSV under `logs/`. Open **Last Report.command** after quitting to see the last hardware run. It summarizes firmware, voltage, report gaps, speed writes, lane requests and disconnects. A completed write shows what the Mac sent. Confirm the physical response by observation.
 
-**Validation** — A wired PS4 controller and Ground Shock responded on Apple Silicon. The first physical trial returned speed reports but no optical position reports. The startup logic now handles stale off-track status separately from fresh track loss. The change, automatic formation, line detection and scoring still need verification on the physical oval. Full race tests used simulated cars and trucks. The 2015 Intel Mac and TV remain untested. **Scan** currently finds vehicles. A full circuit map and smooth tracking are planned for later phases.
+**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. A later Big Bang recording on firmware 11866 provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Automated race trials used simulated vehicles. The physical stopping distance, full race, truck calibration, four concurrent links and 2015 Intel Mac with TV still need hands-on trials.
 
 ## Terminal options
 

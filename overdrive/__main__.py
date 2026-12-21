@@ -118,15 +118,30 @@ def main():
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")
     parser.add_argument("--log", type=Path, help="new CSV file for a drive test (default for live tests: logs/)")
     parser.add_argument("--report", type=Path, help="summarize a saved drive test without using Bluetooth")
+    parser.add_argument("--map-output", type=Path, help="save a PNG of the best reconstructed track with --report")
     parser.add_argument("--fullscreen", action="store_true", help="open full screen")
     parser.add_argument("--display", type=int, default=0, help="screen number, starting at 0")
     args = parser.parse_args()
+    if args.map_output and not args.report:
+        parser.error("--map-output needs --report and a Trackside CSV.")
     if args.laps < 1:
         parser.error("Choose at least one scored lap.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         if args.report:
             print(summarize(args.report))
+            from .replay import reconstruct
+            sessions = reconstruct(args.report)
+            for session in sessions.values():
+                print(session.summary())
+            if args.map_output:
+                from .map_view import save_review
+                best = max((s for s in sessions.values() if s.track), key=lambda s: len(s.passes), default=None)
+                if best is None:
+                    raise ValueError("No complete track to draw.")
+                if args.map_output.suffix.lower() != ".png" or args.map_output.exists():
+                    raise ValueError("Choose a new .png output file.")
+                save_review(best, args.map_output)
             return 0
         if args.scan:
             return asyncio.run(list_vehicles(args.demo))

@@ -7,9 +7,16 @@ from overdrive import protocol as wire
 from overdrive.console import Console
 from overdrive.discovery import Vehicle
 from overdrive.drive import Drive
-from overdrive.race import Oval
+from overdrive.track import Navigator, Circuit, Section
 
 LOOP = (33, 17, 18, 36, 20, 23, 34, 33)
+MAP = Circuit(tuple(Section(p, k) for p, k in zip(LOOP, "FLLSLLA")))
+
+
+def boundary(piece):
+    wheel = {33: (22, 22), 34: (34, 34), 36: (55, 55), 39: (56, 56), 40: (56, 56)}
+    return wire.packet(0x29, bytes(14) + bytes(wheel.get(piece, (39,46))))
+
 
 
 def code(piece, lane=1, speed=260, flags=0):
@@ -23,34 +30,35 @@ def code(piece, lane=1, speed=260, flags=0):
 
 class CircuitTests(unittest.TestCase):
     def test_same_id_neighbor_needs_a_boundary(self):
-        t, oval = wire.Telemetry(), Oval()
-        def observe(piece):
-            t.feed(code(piece), monotonic())
-            return oval.observe(t)
-        for piece in (33, 33, 17, 17, 17):
-            self.assertFalse(observe(piece))
-        self.assertEqual(oval.turns, 1)
-        t.feed(wire.packet(0x29, bytes([17, 17, 0, 0, 0, 0, 0])), monotonic())
-        for piece in (17, 36, 36, 20, 23, 34, 34):
-            self.assertFalse(observe(piece))
-        self.assertTrue(observe(33))
-        self.assertFalse(observe(33))
+        t, nav = wire.Telemetry(), Navigator()
+        now = 1
+        for piece in (33, 17, 17, 36, 18, 18, 34):
+            t.feed(code(piece), now)
+            self.assertIsNone(nav.position(t))
+            self.assertIsNone(nav.position(t))
+            t.feed(boundary(piece), now+.1)
+            self.assertIsNone(nav.transition(t))
+            now += .5
+        t.feed(code(33), now)
+        self.assertEqual(nav.position(t).evidence, "optical")
+        self.assertIsNone(nav.position(t))
+        self.assertEqual(len(nav.circuit.tiles), 6)
 
     def test_partial_circuit_to_find_line_does_not_count(self):
-        t, oval = wire.Telemetry(), Oval()
-        for piece in (36, 20, 23, 34, 33, 33):
-            t.feed(code(piece), monotonic())
-            self.assertFalse(oval.observe(t))
-        self.assertTrue(oval.anchored)
-        for piece in (17, 18, 36, 39, 40, 20, 23, 34, 33):
-            t.feed(code(piece), monotonic())
-            self.assertEqual(oval.observe(t), piece == 33)
+        t, nav = wire.Telemetry(), Navigator(MAP)
+        for i, piece in enumerate((36, 20, 23, 34, 33)):
+            t.feed(code(piece), 1+i)
+            self.assertIsNone(nav.position(t))
+            t.feed(boundary(piece), 1.2+i)
+            self.assertIsNone(nav.transition(t))
+        self.assertEqual(nav.index, 1)
 
 
 class RaceTests(unittest.TestCase):
     def setUp(self):
         self.c = Console(race=True, laps=1)
         self.r = self.c.race
+        self.r.track = MAP
         self.p1 = self.player(8)
 
     def player(self, model):
@@ -59,6 +67,7 @@ class RaceTests(unittest.TestCase):
         p.drive = d
         d.ready = True
         d.on_position = lambda t: self.r.position(p, t)
+        d.on_transition = lambda t: self.r.transition(p, t)
         p.sample(0, 0, monotonic())
         return p
 
@@ -66,8 +75,17 @@ class RaceTests(unittest.TestCase):
         self.c.command(player, "confirm")
 
     def send(self, player, sequence, lane=1):
-        # Exercise coalesced reports, including both halves of the line.
-        player.drive._notification(None, b"".join(code(x, lane) for x in sequence))
+        for idx, x in enumerate(sequence):
+            if not player.drive.armed:
+                break
+            course = self.r.entries[player.number].course
+            if course.last_exit is not None:
+                course.last_exit -= .6
+            # An exit follows each section except the final stripe where we park.
+            data = code(x, lane)
+            if idx < len(sequence)-1:
+                data += boundary(x)
+            player.drive._notification(None, data)
 
     def settle(self):
         for p in self.r.drivers:
@@ -104,7 +122,8 @@ class RaceTests(unittest.TestCase):
             self.assertEqual(p.drive.request, 0)
         self.send(self.p1, LOOP[:-1])
         self.assertEqual(self.p1.drive.target, 180)
-        self.send(self.p1, [33])
+        self.r.entries[1].course.last_exit -= .6
+        self.p1.drive._notification(None, boundary(34))
         self.assertEqual(self.p1.drive.target, 0)
         self.assertEqual(self.r.phase, "Formation")
         self.assertTrue(p2.drive.automatic)
@@ -129,7 +148,7 @@ class RaceTests(unittest.TestCase):
         self.c.poll()
         self.assertEqual(self.r.phase, "Racing")
         self.assertTrue(all(p.drive.armed and not p.drive.target for p in (self.p1, p2)))
-        self.send(p2, [34, 33, 33], 2)
+        self.send(p2, [34, 33], 2)
         self.assertEqual(self.r.entries[2].laps, 0)
         p2.sample(.6, 0, monotonic())
         self.assertGreater(p2.drive.target, 0)
@@ -203,6 +222,39 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(self.r.phase, "Lobby")
         self.assertEqual(self.p1.drive.target, 0)
         self.assertIsNone(self.r.winner)
+
+    def test_missing_approach_code_blocks_automatic_lineup(self):
+        self.press(self.p1)
+        self.send(self.p1, LOOP[:-2])
+        nav = self.r.entries[1].course
+        for piece in (23, 34):
+            nav.last_exit -= .6
+            self.p1.drive._notification(None, boundary(piece))
+        self.assertEqual(self.r.phase, "Lobby")
+        self.assertFalse(self.p1.drive.armed)
+        self.assertIn("approach", self.c.message)
+
+    def test_uncertain_finish_order_stops_for_review(self):
+        p2 = self.player(16)
+        for p in (self.p1, p2):
+            self.press(p)
+        self.send(self.p1, LOOP)
+        self.send(p2, LOOP, 2)
+        self.settle()
+        self.press(self.p1)
+        self.press(p2)
+        self.c.poll()
+        self.r.since -= 3.1
+        for p in (self.p1, p2):
+            p.drive.telemetry.last_motion -= 3.1
+        self.c.poll()
+        self.send(self.p1, LOOP[:-1])
+        self.r.entries[1].course.last_exit -= .6
+        self.p1.drive._notification(None, boundary(34))
+        self.send(p2, LOOP, 2)
+        self.assertEqual(self.r.phase, "Review")
+        self.assertIsNone(self.r.winner)
+        self.assertTrue(all(not p.drive.armed for p in (self.p1, p2)))
 
     def test_reverse_flag_and_telemetry_gap(self):
         self.press(self.p1)

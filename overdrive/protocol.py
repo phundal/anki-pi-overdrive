@@ -106,6 +106,9 @@ class Telemetry:
     last_speed: float = 0.0
     last_motion: float = 0.0
     transitions: int = 0
+    flags: int | None = None
+    wheels: tuple[int, int] | None = None
+    last_transition: float = 0.0
     reports: int = 0
 
     @property
@@ -123,7 +126,8 @@ class Telemetry:
                 self.location, self.piece, self.raw_offset, self.measured = (
                     struct.unpack_from("<BBfH", body)
                 )
-                self.optical = optical_offset(self.piece, self.location, body[8]) if len(body) > 8 else None
+                self.flags = body[8] if len(body) > 8 else None
+                self.optical = optical_offset(self.piece, self.location, self.flags) if self.flags is not None else None
                 self.last_position = now
                 self.last_speed = now
                 if self.measured:
@@ -137,6 +141,10 @@ class Telemetry:
                     self.last_motion = now
             elif op == 0x29 and len(body) >= 2:
                 self.transitions += 1
+                self.last_transition = now
+                # On firmware 11866 these are the distances travelled over
+                # the tile just left, in cm. Shorter reports have no odometry.
+                self.wheels = (body[14], body[15]) if len(body) == 16 else None
             elif op == 0x3F and len(body) >= 4:
                 self.on_track, self.charging = bool(body[0] & 1), bool(body[1] & 1)
                 if not self.on_track:

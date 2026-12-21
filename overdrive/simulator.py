@@ -65,18 +65,27 @@ class Simulator:
             self.lane = wire.LANES.index(struct.unpack_from("<f", data, 6)[0])
 
     async def _report(self):
-        pieces = (33, 17, 18, 36, 20, 23, 34)
+        pieces = (33, 17, 18, 40, 18, 20, 34)
+        wheels = ((22,22), (40,48), (40,48), (56,56), (40,48), (40,48), (34,34))
+        index = 0
         while self.is_connected:
             await asyncio.sleep(0.08)
             change = round(self.acceleration * 0.08)
             self.velocity += min(change, max(-change, self.target - self.velocity))
-            self.position += self.velocity * 0.08 / 480
-            piece = pieces[int(self.position) % len(pieces)]
+            self.position += self.velocity * 0.08
+            length = sum(wheels[index]) * 5
+            if self.position >= length:
+                self.position -= length
+                self.notify(None, wire.packet(0x29, bytes(14) + bytes(wheels[index])))
+                index = (index+1) % len(pieces)
+                length = sum(wheels[index]) * 5
+            piece = pieces[index]
             code = (0, 5, 10, 15)[self.lane]
-            if piece in (33, 34, 36):
-                width = {33: 1, 34: 2, 36: 3}[piece]
-                location = code * width + int((self.position % 1) * width)
+            if piece in (33, 34, 40):
+                width = {33: 1, 34: 2, 40: 3}[piece]
+                location = code * width + int(self.position * width / length)
             else:
-                location = code * 2 + max(0, code - 10)
+                width = 2 if code < 10 else 3
+                location = code * 2 + max(0, code - 10) + int(self.position * width / length)
             body = struct.pack("<BBfHB", location, piece, wire.LANES[self.lane], self.velocity, 0)
             self.notify(None, wire.packet(0x27, body))

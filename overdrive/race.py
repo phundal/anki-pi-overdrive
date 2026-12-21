@@ -1,86 +1,24 @@
-"""Low-speed formation and line starts on a simple, forward Overdrive oval."""
+"""Low-speed mapping, formation and line starts on a verified flat circuit."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from time import monotonic
 
 from . import protocol as wire
 from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT
-
-
-@dataclass
-class Oval:
-    """Only optical codes advance a circuit. Time and simulated screen motion never do."""
-    anchored: bool = False
-    previous: int | None = None
-    boundary: int = 0
-    turns: int = 0
-    opposite: bool = False
-    departing: bool = False
-    search_turns: int = 0
-
-    def observe(self, t: wire.Telemetry) -> bool:
-        piece = t.piece
-        if t.lane is None:
-            raise ValueError("Unknown or reversed track code. Check direction and placement.")
-        # A manually aligned nose can leave the reader just behind the stripe.
-        # Consume the departure codes without ever treating them as a finish.
-        if self.departing:
-            if piece in (wire.APPROACH, wire.LINE):
-                return False
-            self.departing = False
-        # Some adjacent curves have identical IDs. Require a transition report
-        # to treat a repeated curve as another physical tile.
-        repeated = self.previous == piece
-        if repeated and (piece not in wire.CURVES or t.transitions == self.boundary):
-            return False
-        previous = self.previous
-        self.previous, self.boundary = piece, t.transitions
-        if not self.anchored:
-            if previous == wire.APPROACH and piece != wire.LINE:
-                raise ValueError("Missed the first start line. Check placement.")
-            if piece in wire.CURVES:
-                self.search_turns += 1
-                if self.search_turns > 4:
-                    raise ValueError("No start line found in one circuit.")
-            if piece == wire.LINE:
-                if previous not in (None, wire.APPROACH):
-                    raise ValueError("Missed the approach. Check the start line direction.")
-                self.anchored = True
-            return False
-        if piece == wire.LINE:
-            if previous != wire.APPROACH or self.turns != 4 or not self.opposite:
-                raise ValueError("Incomplete circuit. Check the oval and start line.")
-            self.turns, self.opposite = 0, False
-            return True
-        if previous == wire.APPROACH:
-            raise ValueError("Missed the line after the approach.")
-        if piece == wire.APPROACH:
-            if self.turns != 4 or not self.opposite:
-                raise ValueError("Incomplete circuit. Check the oval and direction.")
-        elif piece in wire.CURVES:
-            if self.turns == 4 or (self.turns == 2 and not self.opposite):
-                raise ValueError("Unexpected curve. Check the oval.")
-            self.turns += 1
-        elif piece in wire.STRAIGHTS:
-            if self.turns == 2:
-                self.opposite = True
-            elif self.turns in (1, 3):
-                raise ValueError("Expected two curves at each end of the oval.")
-        else:
-            raise ValueError("Use a flat oval with regular straights and curves.")
-        return False
+from .track import Navigator
 
 
 @dataclass
 class Entry:
-    course: Oval = field(default_factory=Oval)
+    course: Navigator
     lane: int | None = None
     arrived: bool = False
     confirmed: bool = False
     laps: int = 0
     last_fix: float = 0.0
+    recovered: int = 0
 
 
 class Race:
@@ -92,6 +30,8 @@ class Race:
         self.entries = {}
         self.since = 0.0
         self.winner = None
+        self.track = None
+        self.scout = None
 
     @property
     def drivers(self):
@@ -104,11 +44,40 @@ class Race:
             self.c.trace("", "phase", phase)
 
     def reset(self):
+        self.scout = None
         self.entries.clear()
         self.phase = "Lobby"
         self.winner = None
 
+    def request_scan(self, p):
+        if self.phase == "Scan setup":
+            self.reset()
+            self.c.tell("Scan cancelled.")
+            return
+        if self.phase != "Lobby" or self.entries:
+            self.c.tell("Cancel readiness or stop the race before scanning the track.", True)
+            return
+        if not p.pad or not p.drive or not p.drive.ready or p.drive.closing:
+            self.c.tell("Connect a vehicle to scan the track.", True)
+            return
+        if any(q.drive and (q.drive.armed or q.drive.need_stop) for q in self.drivers):
+            self.c.tell("Wait for all cars to stop first.", True)
+            return
+        self.scout = p.number
+        self.change("Scan setup", f"P{p.number} selected to scan the circuit.")
+
     def confirm(self, p):
+        if self.phase == "Scan setup":
+            if p.number != self.scout or not p.drive:
+                return
+            error = p.drive.arm()
+            if error:
+                self.c.tell(error, True)
+                return
+            self.entries[p.number] = Entry(Navigator(park=True))
+            self.change("Scanning", f"P{p.number} scanning. Keep the track clear.")
+            p.drive.formation_speed(300)
+            return
         if self.phase == "Finished":
             self.reset()
             self.c.tell("Rematch. Each driver must ready up for a new formation lap.")
@@ -137,7 +106,10 @@ class Race:
             self.c.tell(f"P{p.number} confirmed at the start line.")
             return
 
-        self.entries[p.number] = Entry()
+        if not self.track:
+            self.c.tell("Scan the circuit first. Press Square on the controller or T in keyboard demo.", True)
+            return
+        self.entries[p.number] = Entry(Navigator(self.track, staged=True, park=True))
         self.c.tell(f"P{p.number} ready for a formation lap.")
         roster = self.drivers
         if not roster or any(q.number not in self.entries for q in roster):
@@ -153,43 +125,66 @@ class Race:
             q.drive.formation_speed(300)
 
     def position(self, p, t):
+        self._update(p, t, False)
+
+    def transition(self, p, t):
+        self._update(p, t, True)
+
+    def _update(self, p, t, boundary):
         if not p.drive or p.drive.closing or not p.drive.armed:
             return
-        if self.phase not in ("Formation", "Racing") or p.number not in self.entries:
+        if self.phase not in ("Scanning", "Formation", "Racing") or p.number not in self.entries:
             return
         entry = self.entries[p.number]
-        forming = self.phase == "Formation"
-        if forming and entry.arrived:
-            return
-        if forming and t.last_position - (entry.last_fix or self.since) > POSITION_TIMEOUT:
-            self.c.stop_all(f"P{p.number} missed position reports. Check the track.")
-            return
-        entry.last_fix = t.last_position
+        automatic = self.phase != "Racing"
+        nav = entry.course
+        if not boundary:
+            if automatic and t.last_position - (entry.last_fix or self.since) > POSITION_TIMEOUT:
+                self.c.stop_all(f"P{p.number} missed position reports. Check the track.")
+                return
+            entry.last_fix = t.last_position
         try:
-            crossed = entry.course.observe(t)
+            crossing = nav.transition(t) if boundary else nav.position(t)
         except ValueError as exc:
             self.c.stop_all(f"P{p.number} · {exc}")
             return
-        if forming:
-            if entry.lane is None:
-                entry.lane = t.lane
-            if any(e is not entry and e.lane == t.lane for e in self.entries.values()):
-                self.c.stop_all("Two vehicles share a lane. Separate them before retrying.")
-                return
-            if t.piece == wire.APPROACH and entry.course.anchored:
+        if automatic:
+            if not boundary:
+                if entry.lane is None:
+                    entry.lane = t.lane
+                if any(e is not entry and e.lane == t.lane for e in self.entries.values()):
+                    self.c.stop_all("Two vehicles share a lane. Separate them before retrying.")
+                    return
+            if ((not boundary and t.piece == wire.APPROACH and nav.index is not None)
+                    or (nav.expected and nav.expected.kind == "A")):
                 p.drive.formation_speed(180)
-            if crossed:
+            if crossing:
                 p.drive.stop()
+                if self.phase == "Scanning":
+                    self.track = nav.circuit
+                    self.reset()
+                    if self.c.trace:
+                        self.c.trace(p.drive.vehicle.tag, "map", self.track.description)
+                    self.change("Lobby", f"Mapped {len(self.track.tiles)} pieces. Set the starting lanes.")
+                    return
                 entry.arrived = True
                 self.c.tell(f"P{p.number} reached the line. Wait for the other vehicles.")
                 if all(e.arrived for e in self.entries.values()):
                     self.change("Lineup", "Stopping all vehicles at the start line.")
-        elif crossed:
+        elif crossing:
             entry.laps += 1
-            self.c.tell(f"P{p.number} completed lap {entry.laps}.")
+            entry.recovered += int(crossing.evidence != "optical")
+            self.c.tell(f"P{p.number} lap {entry.laps} · {crossing.evidence}")
+            if self.c.trace:
+                self.c.trace(p.drive.vehicle.tag, "lap", f"{entry.laps} {crossing.evidence}")
             if entry.laps >= self.laps:
                 for q in self.drivers:
                     q.drive.stop()
+                # A competitor may have crossed first, with evidence arriving later.
+                if any((e.course.pending or e.course.awaiting) and e.laps == self.laps-1
+                       for e in self.entries.values()):
+                    self.change("Review", "Unresolved finish. Review the session before declaring a winner.")
+                    return
                 self.winner = p.number
                 self.change("Finished", f"P{p.number} wins the race!")
 
@@ -211,7 +206,17 @@ class Race:
         return t.measured == 0
 
     def poll(self):
-        if self.phase in ("Lobby", "Finished"):
+        if self.phase in ("Lobby", "Finished", "Review"):
+            return
+        if self.phase in ("Scan setup", "Scanning"):
+            p = self.c.players[self.scout - 1]
+            if not p.pad or not p.drive or not p.drive.ready or p.drive.lost or p.drive.closing:
+                self.c.stop_all("Scanner disconnected. Check the car.")
+            elif self.phase == "Scanning":
+                if any(q.brake > DEAD_ZONE for q in self.drivers):
+                    self.c.stop_all("Scan stopped by brake.")
+                elif monotonic() - self.since >= 45:
+                    self.c.stop_all("Track scan timed out. Check the stripe and try again.")
             return
         now = monotonic()
         roster = self.drivers
@@ -228,7 +233,7 @@ class Race:
                 return
         if self.phase == "Formation":
             if now - self.since >= 45:
-                self.c.stop_all("Formation timed out. Check the oval and direction.")
+                self.c.stop_all("Formation timed out. Check the circuit and direction.")
             elif any(p.brake > DEAD_ZONE for p in roster):
                 self.c.stop_all("Formation stopped by brake.")
             return
@@ -257,22 +262,28 @@ class Race:
                     return
                 # The first departure is worth zero, even after a manual correction.
                 entry = self.entries[p.number]
-                entry.course = Oval(anchored=True, previous=wire.LINE, departing=True)
+                entry.course = Navigator(self.track, staged=True)
                 entry.laps = 0
             self.change("Racing", "GO! Use R2 to accelerate.")
 
     def status(self, p):
         entry = self.entries.get(p.number)
+        if self.phase == "Scan setup" and self.scout == p.number:
+            return "Confirm scan"
+        if self.phase == "Scanning" and self.scout == p.number:
+            return f"{len(entry.course.scan)} sections read"
         if self.phase == "Lobby":
-            return "Ready" if entry else "Press to ready up"
+            if not self.track:
+                return "Scan track first"
+            return "Ready" if entry else "Mark ready"
         if not entry:
             return "Waiting"
         if self.phase == "Formation":
             if entry.arrived:
                 return "At line · holding"
-            if not entry.course.anchored:
+            if entry.course.index is None:
                 return "Finding start line"
-            return f"Formation · {entry.course.turns}/4 turns"
+            return f"Formation · {entry.course.index+1}/{len(self.track.sections)}"
         if self.phase in ("Lineup", "Countdown"):
             lane = entry.lane + 1
             return f"Lane {lane} · " + ("Confirmed" if entry.confirmed else "Check line")
@@ -282,7 +293,16 @@ class Race:
 
     def hint(self, p):
         key = "Enter" if p.pad == "Keyboard" else "Cross"
+        if self.phase == "Scan setup":
+            key = "Enter" if self.c.players[self.scout-1].pad == "Keyboard" else "Cross"
+            return f"Only P{self.scout} on track, just before stripe. Clear the track. {key} starts movement. Space cancels."
+        if self.phase == "Scanning":
+            return "Mapping one unscored circuit. Stay clear. Use L2, Options or Space to stop."
+        if self.phase == "Review":
+            return "Unresolved finish. Check the log. Press Space to reset."
         if self.phase == "Lobby":
+            if not self.track:
+                return "Select one connected car to map the track. Press T in keyboard demo or Square on its pad."
             n = len(self.entries)
             return (f"{n}/{len(self.drivers)} ready. Place cars at the line in separate lanes. "
                     f"{key} to {'cancel' if p.number in self.entries else 'ready up'}. Last ready starts movement.")

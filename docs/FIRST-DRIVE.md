@@ -33,6 +33,14 @@
 - **No fresh readings** — Piece and lane readings clear when stale. The drive test disarms after two seconds of requested movement without position data. Check the vehicle and reconnect if needed.
 - **No voltage** — Some firmware may omit battery reports. Record the symptom for comparison. Battery upgrades make a voltage-to-charge estimate unreliable, so the display uses volts.
 
+## Check the start line with a single vehicle
+
+1. Quit the drive test. From the project folder run `./Race.command --laps 3`. Put only the test vehicle on the track, just before the stripe. Use Triangle to find it, select it with the D-pad and press Cross to connect.
+2. Press Square. With the track clear and triggers released, press Cross to start the scan. For the small oval, verify six physical pieces, the straight opposite the stripe and four turns in the correct direction. Confirm it stops. A map error or missed code should stop the test. Check placement and repeat the scan if needed.
+3. Stage just before the stripe. Cross starts the formation lap immediately for one player. Check that the car slows on return. Record where the nose stops relative to the stripe and note any manual correction. If position or lane is wrong on screen, use Space to cancel and retry.
+4. When stationary and aligned, press Cross. Hold off until GO. Verify the initial departure shows zero laps. Count each return by eye and compare it to the screen. After three circuits check the winner and physical stop. Save the log and check **Last Report.command** against the manual tally. Record any delayed or missing lap.
+5. Repeat in another lane, then with a truck. Check that a changed layout needs a fresh Square scan. Verify a release, stop or disconnect never starts the next lap automatically.
+
 ## Four-driver trial after both single-vehicle checks
 
 1. Increase from one driver to two and then four. Scan once, select different vehicles, connect them in turn and confirm each by its lights.

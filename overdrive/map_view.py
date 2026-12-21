@@ -1,0 +1,199 @@
+"""Render the same measured circuit for the TV and for saved-session reviews."""
+from __future__ import annotations
+
+from functools import lru_cache
+
+import pygame as pg
+
+from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS
+from .display import box, text, tag, font, emblem, SIZE
+from .track import Circuit
+
+
+def centered(s, value, xy, size, color, style="bold"):
+    glyph = font(size, style).render(str(value), True, color)
+    s.blit(glyph, glyph.get_rect(center=xy))
+
+
+@lru_cache(maxsize=12)
+def background(tiles, width, height):
+    """Supersample only when the layout changes."""
+    path = Circuit.layout(tiles)
+    x, y = zip(*[p[:2] for p in path])
+    cx, cy = (max(x)+min(x))/2, (max(y)+min(y))/2
+    scale = min((width-65)/(max(x)-min(x)+.9), (height-46)/(max(y)-min(y)+.84))
+    def point(xy):
+        return round(width/2+(xy[0]-cx)*scale), round(height/2+(xy[1]-cy)*scale)
+
+    def px(i, f, off=0):
+        a, b = point(Circuit.coordinate(path[i], f, off))
+        return a*2, b*2
+
+    s = pg.Surface((2*width,2*height))
+    s.fill(CARD)
+    for a in range(20,2*width,40):
+        for b in range(20,2*height,40):
+            pg.draw.circle(s, "#29313c", (a,b), 1)
+    for i in range(len(path)):
+        for edge, base in ((.274, "#89949f"), (.255, "#172029"), (.237, "#354556")):
+            outer = [px(i, j/48, edge) for j in range(49)]
+            inner = [px(i, j/48, -edge) for j in range(48,-1,-1)]
+            pg.draw.polygon(s, base, outer+inner)
+        for off in (-.118,0,.118):
+            for n in range(0,46,6):
+                pg.draw.line(s, "#8091a4", px(i,n/48,off), px(i,(n+3)/48,off), 2)
+        pg.draw.line(s, "#182330", px(i,0,-.27), px(i,0,.27), 4)
+        if i:
+            # A forward arrow at each tile makes the direction unambiguous.
+            pg.draw.polygon(s, MINT, [px(i,.58),px(i,.45,-.045),px(i,.49),px(i,.45,.045)])
+    for i in range(2):
+        for j in range(8):
+            f = 340/560 + (i-1)*.048
+            o = (j-4)*.059
+            pg.draw.polygon(s, TEXT if (i+j)%2 else BG,
+                            [px(0,f,o), px(0,f+.048,o), px(0,f+.048,o+.059), px(0,f,o+.059)])
+    canvas = pg.transform.smoothscale(s, (width,height))
+    outside = 1 if next((t.kind for t in tiles if t.kind in ("L","R")), "L") == "L" else -1
+    for i, tile in enumerate(tiles):
+        side = outside
+        if tile.kind in ("L","R"):
+            side = 1 if tile.kind=="L" else -1
+        pos = point(Circuit.coordinate(path[i],.5,side*.375))
+        label = str(tile.piece) if i else "START  34/33"
+        centered(canvas, label, pos, 15 if scale>85 else 12, TEXT if i else MINT, "mono")
+    return canvas, point
+
+
+def draw_map(s, rect, tiles, markers=(), grid=False):
+    if not tiles:
+        centered(s, "Waiting for the stripe", rect.center, 20, MUTED)
+        return
+    chart, project = background(tuple(tiles), rect.width, rect.height)
+    s.blit(chart, rect)
+    placed = []
+    for number, xy, stale in markers:
+        col = DIM if stale else COLORS[number-1]
+        a,b = project(xy)
+        a,b = a+rect.x,b+rect.y
+        # Keep labels legible when several drivers occupy one stretch.
+        origin = (a,b)
+        while any((a-x)**2+(b-y)**2 < (18 if grid else 22)**2 for x,y in placed):
+            if grid:
+                a += 21
+            else:
+                b += 24 if origin[1]<rect.centery else -24
+        placed.append((a,b))
+        pg.draw.line(s, col, origin, (a,b), 2)
+        pg.draw.circle(s, BG, (a,b), 10 if grid else 13)
+        pg.draw.circle(s, col, (a,b), 9 if grid else 11)
+        centered(s, number, (a,b), 13 if grid else 15, BG)
+
+
+def race_panel(s, c, now):
+    r = c.race
+    scanning = r.phase == "Scanning"
+    course = None if scanning else r.track
+    if scanning:
+        nav = r.entries[r.scout].course
+        tiles = [a for a in nav.scan if a.kind != "A"]
+    else:
+        tiles = course.tiles
+    box(s, 413, 98, 835, 419, CARD)
+    tag(s, "LIVE SCAN" if scanning else "TRACK MAP", 440, 121, MINT)
+    text(s, f"{len(tiles)} PIECES", 1219, 121, 16, MUTED, "mono", right=True)
+    markers = []
+    if course:
+        for q in r.drivers:
+            entry = r.entries.get(q.number)
+            if not entry or not q.drive:
+                continue
+            t = q.drive.telemetry
+            loc = entry.course.marker(t, now)
+            if r.phase in ("Lineup","Countdown") or entry.arrived and r.phase=="Formation":
+                if entry.lane is None:
+                    continue
+                xy = course.point(0, 340/560, (entry.lane-1.5)*.118)
+                stale = not entry.confirmed and r.phase=="Lineup"
+            elif loc:
+                i, f, stale = loc
+                xy = course.location(i, f, (t.optical or 0)/380)
+            else:
+                continue
+            markers.append((q.number, xy, stale))
+    draw_map(s, pg.Rect(433,144,575,354), tiles, markers, r.phase in ("Lineup","Countdown"))
+    box(s, 1017, 161, 1, 319, BORDER, 0)
+    p = c.players[r.scout-1] if scanning else c.focus
+    d = p.drive
+    t = d.telemetry if d else None
+    hue = COLORS[p.number-1]
+    tag(s, f"P{p.number}  /  {r.phase.upper()}", 1040, 170, hue)
+    text(s, d.vehicle.name if d else "Choose car", 1040, 199, 21, TEXT, "bold", limit=190)
+    if r.phase == "Countdown":
+        title, detail = r.count(), "Hold at the line"
+    elif r.phase == "Finished":
+        title, detail = f"P{r.winner}", "Winner"
+    elif r.phase == "Review":
+        title, detail = "?", "Check finish"
+    elif r.phase == "Racing" and now-r.since<1.5:
+        title, detail = "GO", "Take control"
+    elif p.number in r.entries:
+        e = r.entries[p.number]
+        if r.phase == "Racing":
+            title, detail = f"{e.laps}/{r.laps}", "Laps complete"
+        elif r.phase in ("Formation","Lineup"):
+            title, detail = e.lane+1 if e.lane is not None else "–", "Grid lane"
+        else:
+            title, detail = len(tiles), "Tiles scanned"
+    else:
+        title, detail = len(tiles), "Verified tiles"
+    text(s, title, 1038, 239, 77, hue, "big", limit=182)
+    text(s, detail, 1040, 321, 18, MUTED)
+    if t:
+        speed = t.measured if t.last_speed and now-t.last_speed<1.5 else None
+        text(s, "–" if speed is None else speed, 1040, 389, 28, TEXT, "bold")
+        tag(s, "MM/S", 1129, 399)
+        tag(s, f"{t.reports} FIXES", 1040, 441, MUTED)
+    if any(m[2] for m in markers) and r.phase in ("Racing","Formation"):
+        tag(s, "GRAY = LAST KNOWN", 1040, 470, AMBER)
+    elif p.number in r.entries and r.entries[p.number].recovered:
+        tag(s, f"{r.entries[p.number].recovered} RECOVERED", 1040, 470, AMBER)
+
+
+def save_review(replay, destination):
+    if not replay.track:
+        raise ValueError("No closed circuit in this recording.")
+    pg.font.init()
+    canvas = pg.Surface(SIZE)
+    canvas.fill(BG)
+    emblem(canvas)
+    text(canvas, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
+    tag(canvas, " /  SESSION REVIEW", 267, 31)
+    text(canvas, replay.name, 1240, 26, 21, MINT, "bold", right=True)
+    box(canvas, 32, 82, 1216, 1, BORDER, 0)
+    box(canvas, 32, 107, 737, 568, CARD)
+    tag(canvas, "RECONSTRUCTED CIRCUIT", 60, 134, MINT)
+    text(canvas, f"{len(replay.track.tiles)} physical pieces", 60, 164, 30, TEXT, "bold")
+    draw_map(canvas, pg.Rect(48,213,705,391), replay.track.tiles)
+    text(canvas, replay.track.description, 60, 629, 18, MUTED, "mono", limit=676)
+    box(canvas, 788, 107, 460, 568, CARD)
+    tag(canvas, "CIRCUIT EVIDENCE", 816, 134, MINT)
+    text(canvas, f"{len(replay.passes)} supported", 816, 164, 30, TEXT, "bold")
+    events = [(p.at,p.evidence) for p in replay.passes]
+    for msg in replay.reviews:
+        stamp, reason = msg.split("s · ",1)
+        events.append((float(stamp), "Review only"))
+    tag(canvas, "LINE TIME", 817, 232)
+    tag(canvas, "CROSSING EVIDENCE", 950, 232)
+    for i,(at,kind) in enumerate(sorted(events)[:7]):
+        y = 271+i*50
+        box(canvas, 816, y-10, 400, 1, BORDER, 0)
+        text(canvas, f"{at:.3f}s", 816, y, 17, MUTED, "mono")
+        text(canvas, kind.capitalize(), 950, y, 19, AMBER if kind=="Review only" else TEXT, "bold", limit=267)
+    text(canvas, "Elapsed time at the 34/33 boundary." if len(events)<=7 else "First seven events shown.",
+         816, 630, 17, MUTED)
+    box(canvas, 32, 695, 1216, 72, SUB)
+    metrics = (f"{sum(replay.counts.values())} optical reports", f"{replay.boundaries} transitions",
+               f"{replay.counts.get(33,0)} stripe readings", f"{len(replay.reviews)} for review")
+    for i,value in enumerate(metrics):
+        text(canvas, value, 60+301*i, 718, 20, TEXT, "bold")
+    pg.image.save(canvas, str(destination))

@@ -1,0 +1,119 @@
+"""Offline reconstruction using exactly the same decoder and navigator as live racing."""
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import protocol as w
+from .track import Circuit, Navigator, Pass
+
+
+@dataclass
+class Replay:
+    name: str = ""
+    track: Circuit | None = None
+    run: Navigator | None = None
+    telemetry: w.Telemetry = field(default_factory=w.Telemetry)
+    passes: list[Pass] = field(default_factory=list)
+    reviews: list[str] = field(default_factory=list)
+    counts: dict[int, int] = field(default_factory=dict)
+    boundaries: int = 0
+    starts: int = 0
+    grid_stops: int = 0
+    phase: str = ""
+
+    def stop(self):
+        if self.run and self.run.pending:
+            self.reviews.append(f"{self.run.pending:.3f}s · no confirming tile before stop")
+        self.run = None
+
+    def receive(self, now, event, value):
+        if event == "phase":
+            self.phase = value
+            if self.run and value == "Scanning":
+                self.run = Navigator(park=True)
+            return
+        if event in ("claim", "released", "lost", "armed"):
+            self.stop()
+            if event == "claim":
+                self.name = value
+                self.telemetry = w.Telemetry()
+            if event == "armed" and value == "yes":
+                self.starts += 1
+                self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown"),
+                                     park=self.phase == "Formation")
+            return
+        if event != "rx":
+            return
+        t = self.telemetry
+        for op, body in w.frames(bytes.fromhex(value)):
+            prior = t.reports, t.transitions
+            t.feed(w.packet(op, body), now)
+            if t.reports > prior[0]:
+                self.counts[t.piece] = self.counts.get(t.piece, 0)+1
+            elif t.transitions > prior[1]:
+                self.boundaries += 1
+            else:
+                if op in (0x2b, 0x3f) and (t.on_track is False or t.charging) and self.run and self.run.last_fix:
+                    self.stop()
+                continue
+            if not self.run:
+                continue
+            try:
+                if self.run.last_fix is not None and now - self.run.last_fix > 2:
+                    raise ValueError("optical gap over two seconds")
+                cross = self.run.position(t) if op == 0x27 else self.run.transition(t)
+                if cross:
+                    self.track = self.run.circuit
+                    if self.run.park:
+                        self.grid_stops += 1
+                    else:
+                        self.passes.append(cross)
+            except ValueError as exc:
+                self.reviews.append(f"{now:.3f}s · {exc}")
+                self.stop()
+
+    def summary(self):
+        lines = [f"{self.name} · {sum(self.counts.values())} fixes, {self.boundaries} boundaries"]
+        if self.track:
+            recovered = sum(p.evidence != "optical" for p in self.passes)
+            lines += [f"{len(self.track.tiles)} tiles · {self.track.description}",
+                      f"{len(self.passes)} supported circuits ({recovered} recovered). Includes any free driving."]
+            if self.grid_stops:
+                lines.append(f"  {self.grid_stops} scan/formation stops excluded.")
+            lines.extend(f"  {p.at:7.3f}s  {p.evidence} (confirmed {p.confirmed_at:.3f}s)" for p in self.passes)
+        else:
+            lines.append("No complete, verified map from this capture.")
+        lines.extend(f"  Review  {msg}" for msg in self.reviews)
+        return "\n".join(lines)
+
+
+def reconstruct(path):
+    sessions = {}
+    track = None
+    phase = ""
+    with Path(path).open(encoding="utf-8", newline="") as source:
+        reader = csv.DictReader(source)
+        if reader.fieldnames != ["seconds", "tag", "event", "value"]:
+            raise ValueError("Expected a Trackside session CSV.")
+        for row in reader:
+            tag, event, value = row["tag"], row["event"], row["value"]
+            now = float(row["seconds"])
+            if tag:
+                if tag not in sessions:
+                    sessions[tag] = Replay(track=track, phase=phase)
+                session = sessions[tag]
+                session.receive(now, event, value)
+                if event == "map" and session.track and session.track.description == value:
+                    # Share only a scout's independently validated route.
+                    track = session.track
+                    for driver in sessions.values():
+                        driver.track = track
+            elif event in ("phase", "warning"):
+                phase = value if event == "phase" else ""
+                for driver in sessions.values():
+                    driver.receive(now, "phase", phase)
+    for session in sessions.values():
+        session.stop()
+    return sessions
