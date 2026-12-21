@@ -84,8 +84,8 @@ class MenuTests(unittest.TestCase):
 
         click(("source", 1))
         click(("pads", 1))
-        self.assertEqual(self.menu.speed_limit, 650)
-        for speed in (500, 650, 800):
+        self.assertEqual(self.menu.speed_limit, 1000)
+        for speed in (500, 650, 800, 1000):
             click(("limit", speed))
             self.assertEqual(self.menu.speed_limit, speed)
         self.assertEqual(self.menu.turbo_seconds, 2)
@@ -126,7 +126,7 @@ class MenuTests(unittest.TestCase):
         press(pg.CONTROLLER_BUTTON_DPAD_DOWN)
         for _ in range(2):
             press(pg.CONTROLLER_BUTTON_DPAD_RIGHT)
-            self.assertEqual(self.menu.speed_limit, 800)
+            self.assertEqual(self.menu.speed_limit, 1000)
         for _ in range(3):
             press(pg.CONTROLLER_BUTTON_DPAD_LEFT)
         self.assertEqual(self.menu.speed_limit, 500)
@@ -290,7 +290,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(race.demo)
             self.assertEqual(race.track_step, "scout")
             self.assertEqual(race.race.laps, 4)
-            self.assertEqual(race.speed_limit, 800)
+            self.assertEqual(race.speed_limit, 1000)
             self.assertEqual(race.turbo_seconds, 3)
             self.assertTrue(race.race.quick)
             self.assertIsNone(race.scanner)
@@ -306,7 +306,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(free.track_step, "review")
             keys(pg.K_RETURN)
             await until(lambda: free.track_step is None)
-            self.assertEqual(free.players[0].drive.speed_limit, 800)
+            self.assertEqual(free.players[0].drive.speed_limit, 1000)
             self.assertEqual(free.players[0].drive.turbo_seconds, 3)
             self.assertFalse(free.players[0].drive.armed)
             viewport = pg.Rect((0, 0), SIZE).fit(screen.get_rect())
@@ -314,7 +314,8 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=pos))
             await until(lambda: pg.display.get_caption()[0].endswith("Home"))
             self.assertFalse(free.players[0].drive._client.is_connected)
-            self.assertIn("Full throttle target 800 mm/s", Reports(True).lines)
+            self.assertIn("Full throttle target 1000 mm/s", Reports(True).lines)
+            self.assertIn("Turbo target up to 1400 mm/s for 3s", Reports(True).lines)
             pg.event.post(pg.event.Event(pg.QUIT))
 
         with (TemporaryDirectory() as root, chdir(root), redirect_stdout(io.StringIO()),

@@ -52,8 +52,8 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         self.c.choose(self.p)
         self.assertTrue(d.armed)
         self.p.sample(1, 0, monotonic())
-        await until(lambda: d._client.target == 650)
-        self.assertEqual(d._client.acceleration, 975)
+        await until(lambda: d._client.target == 1000)
+        self.assertEqual(d._client.acceleration, 1500)
         self.p.sample(1, 1, monotonic())
         await until(lambda: d._client.target == 0)
         self.assertEqual(d._client.written[-1], wire.STOP)
@@ -63,7 +63,7 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d.target, 0)
 
     async def test_speed_presets_and_automatic_movement(self):
-        for limit, accel in ((500, 750), (650, 975), (800, 1200)):
+        for limit, accel in ((500, 750), (650, 975), (800, 1200), (1000, 1500)):
             with self.subTest(limit=limit):
                 c = Console(True, speed_limit=limit)
                 confirm_map(c)

@@ -15,9 +15,9 @@ During a session, click **Home**, press **Esc** or use **Share** on the controll
 1. Clone this repository or extract the ZIP into a writable folder. Keep all files together. The Mac needs Python 3.11. If it’s missing, use the macOS 64-bit universal2 installer on the [Python 3.11.9 release page](https://www.python.org/downloads/release/python-3119/). If you use that installer, run its **Install Certificates.command** once from Applications → Python 3.11.
 2. Double-click **Trackside.command**. The first launch downloads the pinned packages into a private `.venv` in this folder. Choose **Free drive → Simulator → Keyboard P1 → Open free drive**. Look for the orange **SIMULATOR** indicator.
 3. Complete the [track check](#check-the-track). For your first keyboard simulation, wait for **Ready**, press **T** to review the scan and **Return** to start it. Choose **Use this track** when the map is complete. With the arrows released, press **Return** again to arm. Hold **Up** for throttle, **Down** to brake and tap **Left** or **Right** to change lanes while moving. **Space** stops everyone. Use **Backspace** to release a vehicle, **Up/Down** to select another and **Return** to connect. **Esc** returns Home.
-4. Plug in a wired DualShock 4. Choose **Free drive → Real cars → Open free drive**. Check for **BLUETOOTH LE**. Complete the track check for real cars. Connect the TV over HDMI and mirror the Mac display, then press **F** for full screen. See the [first drive checklist](docs/FIRST-DRIVE.md).
+4. Plug in a wired DualShock 4. Choose **Free drive → Real cars**. For your first hardware check, set **Top speed** to **500** and **Turbo duration** to **Off**, then choose **Open free drive**. Check for **BLUETOOTH LE**. Complete the track check for real cars. Connect the TV over HDMI and mirror the Mac display, then press **F** for full screen. See the [first drive checklist](docs/FIRST-DRIVE.md).
 
-![Simulated Ground Shock using turbo at 800 mm/s while three trucks stay at 650 mm/s](docs/test-drive.png)
+![Simulated Ground Shock using turbo at 1,400 mm/s while three trucks stay at 1,000 mm/s](docs/test-drive.png)
 
 The screenshot shows illustrative vehicles and readings. Your garage is populated by the latest scan. The road shows the selected vehicle’s estimated lane. The number above the throttle bars comes from reported speed. **Target** shows the current request and the selected limit.
 
@@ -47,10 +47,11 @@ On **Home → Free drive** or **Home → Race**, choose **Top speed (mm/s)** bef
 | Full R2 target | Compared with the original limit | Suggested use |
 | --- | --- | --- |
 | 500 mm/s | Original | First test, unfamiliar vehicle or frequent track losses |
-| **650 mm/s** | **30% higher** | **Default** for driving and racing |
+| 650 mm/s | 30% higher | Practice with a familiar vehicle |
 | 800 mm/s | 60% higher | Try one car after checking turns and braking at 650 |
+| **1,000 mm/s** | **100% higher** | **Default** for Free drive and Race |
 
-The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and fixed-speed calibration use at most 300 mm/s. Slow recovery caps the target at 180 mm/s. Only [Progressive](#progressive-speed-test) and [Data collection](#data-collection) can request more than 800 mm/s.
+The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and fixed-speed calibration use at most 300 mm/s. Slow recovery caps the target at 180 mm/s. Only [Progressive](#progressive-speed-test) and [Data collection](#data-collection) can request more than 1,400 mm/s.
 
 After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 
@@ -62,11 +63,11 @@ Wheel readings describe a bend the car has just left. The car handles steering. 
 
 ### Turbo for overtaking
 
-While driving in **Race** or **Free drive**, hold **R2** and tap **□**. Full R2 requests **800 mm/s** for **2 seconds** by default. Partial throttle gives a smaller boost. In keyboard practice, hold **Up** and tap **B**. Each driver gets an independent countdown on their player card. The D-pad still changes lanes.
+While driving in **Race** or **Free drive**, hold **R2** and tap **□**. At full R2 the target rises from the selected normal limit to **1,400 mm/s** for **2 seconds** by default. Partial throttle gives a smaller boost. In keyboard practice, hold **Up** and tap **B**. Each driver gets an independent countdown on their player card. The D-pad still changes lanes.
 
 When the timer ends, your current throttle applies at the normal limit. Releasing R2, braking, stopping or entering slow recovery ends turbo early. Holding □ or tapping it during a boost cannot extend the timer. Tap again after it ends to boost again. During track setup, □ still reviews or cancels a scan.
 
-Set **Turbo duration** on Home before opening Race or Free drive. Choose **Off** or **1–5 seconds** for all drivers. The setting carries between modes until you quit. With a normal limit of 800 mm/s, turbo has no effect. **Reports** counts each vehicle's activations and the CSV records when and why each boost ended.
+Set **Turbo duration** on Home before opening Race or Free drive. Choose **Off** or **1–5 seconds** for all drivers. The setting carries between modes until you quit. **Every normal preset allows the same 1,400 mm/s boost.** Set turbo to **Off** to keep drivers within the normal limit. **Reports** counts each vehicle's activations and the CSV records when and why each boost ended.
 
 ## Compare one, two and four drivers
 
@@ -100,7 +101,7 @@ Return **Home** to export `telemetry.csv` alongside the other analysis files. **
 
 ### Progressive speed test
 
-Choose **Progressive** in Run settings. Connect one vehicle and place it just before the start stripe. Select a ceiling of **800**, **1,000**, **1,200** (default) or **1,500 mm/s**. Clear the track and surrounding area. Choose **Review run**, verify the car and plan, then **Start run**. Stay at the controls and press **Space**, **Options** or **L2** if the car slides or leaves the track.
+Choose **Progressive** in Run settings. Connect one vehicle and place it just before the start stripe. Select a ceiling of **800**, **1,000**, **1,200** (default), **1,400** or **1,500 mm/s**. Clear the track and surrounding area. Choose **Review run**, verify the car and plan, then **Start run**. Stay at the controls and press **Space**, **Options** or **L2** if the car slides or leaves the track.
 
 Trackside starts at **800 mm/s** and adds **50 mm/s per verified lap**. If the vehicle drifts into an adjacent lane, Trackside adopts the confirmed lane and holds the current target for a clean repeat lap. A second unsettled lap at that target, a jump across multiple lanes, track loss, a tracking or control fault, or completion of the ceiling lap requests a stop. Verify the physical stop before touching the vehicle. The [performance profile](docs/CALIBRATION.md#progressive-speed-test) keeps completed laps, repeats and interrupted attempts separately. Race and turbo settings stay unchanged.
 

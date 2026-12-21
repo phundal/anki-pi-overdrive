@@ -18,7 +18,9 @@ class ProtocolTests(unittest.TestCase):
 
     def test_limits(self):
         self.assertEqual(wire.speed(-5), wire.speed(0))
-        self.assertEqual(wire.speed(8000).hex(), "06242003ee0200")
+        self.assertEqual(wire.speed(8000).hex(), "0624e803ee0200")
+        self.assertEqual(wire.speed(8000, turbo=True).hex(), "06247805ee0200")
+        self.assertEqual(wire.speed(0, brake=True, turbo=True), wire.STOP)
         for lane in (-1, 4):
             with self.assertRaises(ValueError):
                 wire.lane_change(lane)

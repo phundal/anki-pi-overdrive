@@ -245,7 +245,7 @@ class Drive:
 
     @property
     def effective_limit(self):
-        return wire.MAX_SPEED if self.turbo_until else self.speed_limit
+        return wire.TURBO_SPEED if self.turbo_until else self.speed_limit
 
     def start_turbo(self) -> str:
         now = monotonic()
@@ -255,8 +255,6 @@ class Drive:
             return ""
         if not self.turbo_seconds:
             return "Turbo is off. Set its duration on Home."
-        if self.speed_limit == wire.MAX_SPEED:
-            return f"Already set to {wire.MAX_SPEED} mm/s at full throttle."
         if not self.target or self.brake > DEAD_ZONE or self.throttle <= DEAD_ZONE:
             return "Hold the accelerator and tap turbo while driving."
         self.turbo_until = now + self.turbo_seconds
@@ -467,9 +465,9 @@ class Drive:
                 # Preserve the original 2/3 second ramp to full R2 at every limit.
                 acceleration = wire.AUTO_ACCEL if self.automatic else self.effective_limit * 3 // 2
                 step = self.target if self.testing else 0
-                cmd = (wire.test_speed(step) if step else
-                       wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration))
                 turbo = bool(self.turbo_until)
+                cmd = (wire.test_speed(step) if step else
+                       wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration, turbo=turbo))
                 if cmd != sent and (not self.target or (sent_turbo and not turbo) or now - last_send >= 0.045):
                     await self._send(cmd)
                     sent, last_send, sent_turbo = cmd, now, turbo

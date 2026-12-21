@@ -8,7 +8,7 @@ from time import monotonic
 
 import pygame as pg
 
-from .protocol import LANES, MAX_SPEED
+from .protocol import LANES
 
 SIZE = 1280, 800
 BG = "#0c1016"
@@ -108,7 +108,7 @@ def tag(s, name, x, y, color=MUTED):
 def driving_controls(c, keyboard):
     controls = ("Up  Gas     Down  Brake     Left / Right  Lane" if keyboard else
                 "R2  Gas     L2  Brake     D-pad  Lane")
-    if c.turbo_seconds and c.speed_limit < MAX_SPEED:
+    if c.turbo_seconds:
         key = "B" if keyboard else "Square"
         controls += f"     {key}  Turbo {c.turbo_seconds}s"
     stop = "Space" if keyboard else "Options / Space"

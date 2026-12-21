@@ -7,6 +7,7 @@ import pygame as pg
 
 from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS
 from .display import box, text, tag, font, emblem, lane_label, SIZE
+from .protocol import TURBO_SPEED
 from .track import BUMPER_SETTINGS, Circuit
 
 
@@ -117,7 +118,8 @@ def race_panel(view, c, now):
     tag(s, "LIVE SCAN" if scanning else label, 440, 121, MINT)
     detail = f"{len(tiles)} PIECES"
     if not scanning and not c.calibrate:
-        detail = f"RACE LIMIT  {c.speed_limit} MM/S   /   {detail}"
+        boost = f"  ·  TURBO {TURBO_SPEED}" if c.turbo_seconds else ""
+        detail = f"NORMAL {c.speed_limit}{boost} MM/S   /   {detail}"
     text(s, detail, 1219, 121, 16, MUTED, "mono", right=True)
     markers = []
     if scanning and tiles:

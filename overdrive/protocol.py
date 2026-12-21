@@ -15,9 +15,10 @@ MODELS = {
     18: "Mammoth", 19: "Dynamo", 20: "Nuke Phantom",
 }
 TRUCKS = {15, 16, 17}
-SPEED_LIMITS = (500, 650, 800)  # Manual targets in mm/s, shared by all drivers.
-DEFAULT_LIMIT = 650
-MAX_SPEED = SPEED_LIMITS[-1]  # Manual and turbo ceiling, independent of vehicle firmware.
+SPEED_LIMITS = (500, 650, 800, 1000)  # Normal full R2 targets in mm/s.
+MAX_SPEED = SPEED_LIMITS[-1]
+DEFAULT_LIMIT = MAX_SPEED
+TURBO_SPEED = 1400
 TEST_SPEEDS = range(800, 1501, 50)
 # Existing profiles and replays can include the earlier 650–750 mm/s steps.
 RECORDED_TEST_SPEEDS = range(650, TEST_SPEEDS.stop, TEST_SPEEDS.step)
@@ -54,10 +55,10 @@ LIGHT_ON = packet(0x1D, bytes([0x11]))
 LIGHT_OFF = packet(0x1D, bytes([0x01]))
 
 
-def speed(target: int, *, brake: bool = False, acceleration: int = AUTO_ACCEL) -> bytes:
+def speed(target: int, *, brake: bool = False, acceleration: int = AUTO_ACCEL, turbo: bool = False) -> bytes:
     # Standard 5-byte payload, including respectRoadPieceSpeedLimit.
     # Do not opt into variants that allow driving without localization.
-    target = max(0, min(MAX_SPEED, int(target)))
+    target = max(0, min(TURBO_SPEED if turbo else MAX_SPEED, int(target)))
     return packet(0x24, struct.pack("<hhB", target, BRAKE_DECEL if brake else acceleration, 0))
 
 

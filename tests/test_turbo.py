@@ -32,28 +32,28 @@ class TurboTests(unittest.TestCase):
         d.start_turbo()
         self.assertEqual((d.target, d.turbo_until), (0, 0))
         d.sample(1, 0, 10)
-        self.assertEqual(d.target, 650)
+        self.assertEqual(d.target, 1000)
         d.start_turbo()
-        self.assertEqual((d.target, d.turbo_until), (800, 12))
+        self.assertEqual((d.target, d.turbo_until), (1400, 12))
         for step in range(1, 8):
             self.clock.return_value = 10 + step/4
             d.sample(.628, 0, self.clock())
             d.start_turbo()
-            self.assertEqual((d.target, d.turbo_until, d.started), (480, 12, 10))
+            self.assertEqual((d.target, d.turbo_until, d.started), (840, 12, 10))
         d.sample(.628, 0, 12)
-        self.assertEqual((d.target, d.turbo_until, d.effective_limit), (390, 0, 650))
+        self.assertEqual((d.target, d.turbo_until, d.effective_limit), (600, 0, 1000))
         d.sample(1, 0, 12.1)
-        self.assertEqual(d.target, 650)
+        self.assertEqual(d.target, 1000)
         self.clock.return_value = 12.1
         d.start_turbo()
-        self.assertEqual((d.target, d.turbo_until, d.started), (800, 14.1, 10))
+        self.assertEqual((d.target, d.turbo_until, d.started), (1400, 14.1, 10))
 
     def test_brake_release_and_stop_cancel_without_resuming(self):
         d = self.manual(speed_limit=500, turbo_seconds=5)
         for gas, brake in ((1, .08), (.07, 0)):
             d.sample(1, 0, 10)
             d.start_turbo()
-            self.assertEqual((d.target, d.turbo_until), (800, 15))
+            self.assertEqual((d.target, d.turbo_until), (1400, 15))
             d.sample(gas, brake, 10)
             d.start_turbo()
             self.assertEqual((d.target, d.turbo_until), (0, 0))
@@ -64,15 +64,31 @@ class TurboTests(unittest.TestCase):
         d.start_turbo()
         self.assertEqual((d.target, d.turbo_until), (0, 0))
 
-    def test_off_max_speed_and_invalid_setting(self):
-        for limit, seconds in ((650, 0), (800, 2)):
-            d = self.manual(speed_limit=limit, turbo_seconds=seconds)
+    def test_boost_returns_to_each_preset_and_can_be_disabled(self):
+        for limit in (500, 650, 800, 1000):
+            d = self.manual(speed_limit=limit, turbo_seconds=1)
+            d.sample(1, 0, 10)
+            self.assertFalse(d.start_turbo())
+            self.assertEqual(d.target, 1400)
+            for i in range(1, 5):
+                d.sample(1, 0, 10+i/4)
+            self.assertEqual((d.target, d.turbo_until), (limit, 0))
+            d = self.manual(speed_limit=limit, turbo_seconds=0)
             d.sample(1, 0, 10)
             self.assertTrue(d.start_turbo())
             self.assertEqual((d.target, d.turbo_until), (limit, 0))
         for value in (-1, .5, 6):
             with self.assertRaises(ValueError):
                 self.manual(turbo_seconds=value)
+        with self.assertRaises(ValueError):
+            self.manual(speed_limit=1400)
+
+    def test_earlier_sessions_retain_their_original_turbo_limit(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / "old.csv"
+        with Recorder(path, True) as trace:
+            trace("", "speed_limit", "650")
+            trace("", "turbo_seconds", "2")
+        self.assertIn("Turbo target up to 800 mm/s for 2s", summarize(path))
 
     def test_slow_recovery_cancels_turbo_and_blocks_new_boosts(self):
         d = self.manual()
@@ -99,17 +115,17 @@ class TurboTests(unittest.TestCase):
         d = self.manual()
         d.sample(1, 0, 10)
         d.start_turbo()
-        self.assertEqual(d.target, 800)
+        self.assertEqual(d.target, 1400)
         d.request = 1
         d.curve_assist(CurveAssist(1, 1, -22.5, 11.25))
-        self.assertEqual((d.target, d.turbo_until, d.request), (550, 0, 0))
+        self.assertEqual((d.target, d.turbo_until, d.request), (850, 0, 0))
         d.start_turbo()
-        self.assertEqual((d.target, d.turbo_until), (550, 0))
+        self.assertEqual((d.target, d.turbo_until), (850, 0))
         d.curve_assist(None)
         d.sample(1, 0, 10)
-        self.assertEqual((d.target, d.turbo_until), (650, 0))
+        self.assertEqual((d.target, d.turbo_until), (1000, 0))
         d.start_turbo()
-        self.assertEqual(d.target, 800)
+        self.assertEqual(d.target, 1400)
         d.curve_assist(CurveAssist(1, 1, -22.5, 11.25))
         d.stop()
         self.assertEqual((d.curve_limit, d.curve_resume, d.target), (0, 0, 0))
@@ -141,27 +157,28 @@ class TurboWriterTests(unittest.IsolatedAsyncioTestCase):
         p.sample(0, 0, monotonic())
         c.choose(p)
         p.sample(1, 0, monotonic())
-        await until(lambda: d._client.target == 650)
+        await until(lambda: d._client.target == 1000)
         c.command(p, "square")
-        await until(lambda: d._client.target == 800)
-        self.assertEqual(d._client.acceleration, 1200)
+        await until(lambda: d._client.target == 1400)
+        self.assertEqual(d._client.acceleration, 2100)
         deadline = d.turbo_until
         while monotonic() < deadline - .2:
             p.sample(1, 0, monotonic())
             await asyncio.sleep(.02)
         last = d.last_input
-        await until(lambda: d._client.target == 650)
+        await until(lambda: d._client.target == 1000)
         self.assertGreaterEqual(monotonic(), deadline)
-        self.assertEqual((d.last_input, d._client.acceleration), (last, 975))
+        self.assertEqual((d.last_input, d._client.acceleration), (last, 1500))
         self.assertTrue(d.armed)
         c.command(p, "square")
-        await until(lambda: d._client.target == 800)
+        await until(lambda: d._client.target == 1400)
         p.sample(1, 1, monotonic())
         await until(lambda: d._client.target == 0)
         self.assertEqual(d._client.written[-1], wire.STOP)
         self.assertFalse(d.turbo_until)
         report = summarize(path)
-        self.assertIn("Turbo target up to 800 mm/s for 1s", report)
+        self.assertIn("Full throttle target 1000 mm/s", report)
+        self.assertIn("Turbo target up to 1400 mm/s for 1s", report)
         self.assertIn("2 turbo activations", report)
         self.assertIn(",turbo,expired", path.read_text())
         self.assertIn(",turbo,brake", path.read_text())

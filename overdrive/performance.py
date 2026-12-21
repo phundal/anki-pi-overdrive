@@ -4,12 +4,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from statistics import median
 
-from .protocol import TEST_SPEEDS
+from .protocol import MAX_SPEED, TEST_SPEEDS, TURBO_SPEED
 from .track import CurveHistory
 
-CEILINGS = (TEST_SPEEDS.start, 1000, 1200, TEST_SPEEDS[-1])
 DEFAULT_CEILING = 1200
-GOALS = (800, 1200)
+CEILINGS = (TEST_SPEEDS.start, MAX_SPEED, DEFAULT_CEILING, TURBO_SPEED, TEST_SPEEDS[-1])
+GOALS = (MAX_SPEED, TURBO_SPEED)
 
 
 def layout(track):

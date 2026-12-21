@@ -147,7 +147,18 @@ class SpeedTests(unittest.TestCase):
         self.assertEqual(float(rows[8]["median_mm_s"]), 760)
         self.assertEqual((rows[8]["start_lane"], rows[8]["lane"]), ("2", "2"))
         self.assertEqual((rows[8]["min_offset_mm"], rows[8]["max_offset_mm"]), ("-22.5", "-22.5"))
-        self.assertEqual(wire.speed(1500), wire.speed(800))
+        self.assertEqual(wire.speed(1500), wire.speed(1000))
+        self.assertNotEqual(wire.speed(1500, turbo=True), wire.test_speed(1500))
+
+    def test_turbo_ceiling_stops_before_the_next_step(self):
+        self.start(1400)
+        self.assertEqual(self.r.planned_laps, 13)
+        for target in range(800, 1401, 50):
+            self.assertEqual(self.d.target, target)
+            self.lap()
+        self.assertEqual((self.r.phase, self.d.armed, self.d.target), ("Complete", False, 0))
+        saved = self.save()
+        self.assertEqual((saved["ceiling"], saved["laps"][-1]["target_mm_s"]), (1400, 1400))
 
     def test_loss_records_partial_separately_and_preserves_earlier_results(self):
         self.start()

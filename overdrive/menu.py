@@ -7,7 +7,7 @@ from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
                       box, text, tag, emblem, prompt, vehicle_icon)
 from .drive import DEFAULT_TURBO_SECONDS, TURBO_DURATIONS
 from .inputs import ACTIONS, KEYS
-from .protocol import DEFAULT_LIMIT, MAX_SPEED, SPEED_LIMITS, TEST_SPEEDS
+from .protocol import DEFAULT_LIMIT, SPEED_LIMITS, TEST_SPEEDS, TURBO_SPEED
 from .reports import Reports
 
 MODES = {
@@ -250,12 +250,9 @@ class Menu:
         else:
             lines = ("Connect a PS4 controller for each player.",
                      "Press D or R1 in Free drive to compare drivers.")
-        if "turbo" in fields:
-            if self.speed_limit == MAX_SPEED:
-                lines = (lines[0], f"Full throttle already reaches {MAX_SPEED} mm/s. Turbo has no effect.")
-            elif self.turbo_seconds:
-                key = "B" if self.demo and not self.pads_only else "Square"
-                lines = (lines[0], f"Hold the accelerator and tap {key} for up to {MAX_SPEED} mm/s.")
+        if "turbo" in fields and self.turbo_seconds:
+            key = "B" if self.demo and not self.pads_only else "Square"
+            lines = (lines[0], f"Hold the accelerator and tap {key} for up to {TURBO_SPEED} mm/s.")
         y = (554 if self.demo else 542) if self.mode == "race" else 522
         for i, line in enumerate(lines):
             prompt(s, line, 606, y+i*26, 18, MUTED, limit=606)

@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import median
 from time import monotonic
 
-from .protocol import MAX_SPEED, STOP, LateralPosition, Telemetry, frames, packet, requested_lane
+from .protocol import STOP, LateralPosition, Telemetry, frames, packet, requested_lane
 
 
 class Recorder:
@@ -220,6 +220,7 @@ def summarize(path):
     current = None
     mode, last, warnings = "unknown", 0.0, []
     speed_limit = turbo_seconds = None
+    turbo_speed = 800  # Earlier recordings had a fixed ceiling and logged only duration.
     with Path(path).open(newline="", encoding="utf-8") as source:
         rows = csv.DictReader(source)
         if rows.fieldnames != ["seconds", "tag", "event", "value"]:
@@ -231,6 +232,8 @@ def summarize(path):
                 mode = value
             elif event == "speed_limit":
                 speed_limit = int(value)
+            elif event == "turbo_speed":
+                turbo_speed = int(value)
             elif event == "turbo_seconds":
                 turbo_seconds = int(value)
             elif event == "check_start":
@@ -258,8 +261,8 @@ def summarize(path):
     lines = [f"Trackside / {mode} / {last:.1f} seconds / {count} vehicle{'s' if count != 1 else ''}"]
     if speed_limit:
         lines.append(f"Full throttle target {speed_limit} mm/s")
-        if turbo_seconds and speed_limit < MAX_SPEED:
-            lines.append(f"Turbo target up to {MAX_SPEED} mm/s for {turbo_seconds}s")
+        if turbo_seconds and speed_limit < turbo_speed:
+            lines.append(f"Turbo target up to {turbo_speed} mm/s for {turbo_seconds}s")
     if checks:
         lines.extend(check.summary(i) for i, check in enumerate(checks, 1))
         lines.append("Reporting counts drivers with a position reading while everyone had a positive speed command.")

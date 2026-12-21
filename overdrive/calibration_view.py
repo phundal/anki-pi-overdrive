@@ -58,9 +58,10 @@ def speed_settings(view, r, car):
     detail = (f"1 lap at {r.ceiling} mm/s" if r.planned_laps == 1 else
               f"{TEST_SPEEDS.start} start   ·   +{TEST_SPEEDS.step} per lap")
     text(s, detail, 441, 199, 18, TEXT, "bold")
+    step = 508 // len(CEILINGS)
     for i, speed in enumerate(CEILINGS):
         chosen = speed == r.ceiling
-        control(view, str(speed), 720+127*i, 176, 118, ("ceiling", speed),
+        control(view, str(speed), 720+step*i, 176, step-9, ("ceiling", speed),
                 MINT if chosen else SUB, BG if chosen else TEXT, height=47)
     box(s, 440, 237, 780, 100, BG, 10)
     runs = r.profiles.on_track(car, r.track)
