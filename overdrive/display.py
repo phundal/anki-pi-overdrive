@@ -268,8 +268,10 @@ class Display:
                 box(s, x, 535, 196, 117, hue, 10, 2)
             self.buttons.append((pg.Rect(x,535,196,117), ("focus",i)))
             tag(s, f"P{i+1}", x+16, 551, hue)
-            text(s, "KEYS" if player.pad == "Keyboard" else "PAD" if player.pad else "OPEN",
-                 x+179, 551, 14, MUTED, "mono", right=True)
+            low = d and d.telemetry.battery_low
+            device = "KEYS" if player.pad == "Keyboard" else "PAD" if player.pad else "OPEN"
+            text(s, "LOW BATTERY" if low else device, x+179, 551, 14,
+                 AMBER if low else MUTED, "mono", right=True)
             unused = console.calibrate and console.race.phase != "Lobby" and not d
             label = "Unused" if unused else "Choose car" if player.pad else "No controller"
             text(s, d.vehicle.name if d else label,

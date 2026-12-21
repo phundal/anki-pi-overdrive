@@ -74,6 +74,15 @@ Choose a start method in the Race menu or in the lobby before anyone is ready. U
 
 The numbers locate players on the map. Gray markers during driving indicate the last known position. Movement between codes is estimated for display. Each lap requires the ordered course and evidence at the line. Recovered laps use extra sensor evidence when a printed code is missing. Finish timing depends on Bluetooth delivery, so check close results against the log.
 
+### When a track reading drops out
+
+Trackside can sometimes recover while the car is still moving. A missing optical reading and a vehicle reporting that it has lost the track are different events. Keep watching the cars and press **Options** or **Space** if one leaves its lane or the track.
+
+- **Quick Lineup** starts its two-second timer when it requests movement. A plausible wheel exit with an on-track status can allow up to half a second more at 180 mm/s for the first code. Later, one missed ordinary section can be bridged if its position was unambiguous and its wheel distances match the map. The next optical reading must agree.
+- **Racing** can slow a car to a target of at most 180 mm/s when the wheels confirm progress over a missed ordinary section. Lane changes pause. A fresh matching code returns control to the current trigger input. The race stops if the gap exceeds 2.5 seconds. Without supporting evidence, the usual two-second limit applies.
+- **Free drive** allows a repeated parked status during initial pickup for up to 0.6 seconds from the first throttle request. A change from on-track to off-track, an explicit loss of localization or a disconnect still triggers a stop. After a stop, check placement and re-arm.
+- **LOW BATTERY** comes from the car's status message. Charge that vehicle before troubleshooting further. Compare attempts in **Reports** and use the same lane and starting position for each test.
+
 ## Analyze a saved drive
 
 Choose **Reports → Real cars → View reports** for hardware or **Reports → Simulator → View reports** for practice. Trackside opens the latest session with a vehicle claim, including unsuccessful attempts. Use **Older** and **Newer** to browse all sessions, including empty lobbies. Use **Page up / Page down** to read long reports. Select **Track map** when available to see the reconstructed circuit and crossing evidence.

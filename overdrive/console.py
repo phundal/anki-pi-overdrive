@@ -195,6 +195,7 @@ class Console:
         if self.race:
             drive.on_position = lambda t: self.race.position(player, t)
             drive.on_transition = lambda t: self.race.transition(player, t)
+            drive.on_position_timeout = self.race.navigation_error
         if self.trace:
             self.trace(vehicle.tag, "claim", f"P{player.number} {vehicle.name}")
         player.drive = drive

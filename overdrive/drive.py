@@ -14,6 +14,9 @@ DEAD_ZONE = 0.07
 INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
 ACQUIRE_TIMEOUT = 0.6
+CRAWL_SPEED = 180
+RECOVERY_AFTER = 1.5
+RECOVERY_GRACE = 0.5
 LANE_AGE = 0.8
 
 
@@ -39,8 +42,12 @@ class Drive:
         self._verified = False
         self.on_position = None
         self.on_transition = None
+        self.on_position_timeout = None
         self.automatic = False
         self.acquire_deadline = None
+        self.first_fix_grace = 0.0
+        self.progress_fix = None
+        self.recovering = False
 
     def _report(self, kind, value):
         if self.trace:
@@ -54,30 +61,43 @@ class Drive:
         for op, body in wire.frames(data):
             t = self.telemetry
             previous = t.reports
+            prior_fix = t.last_position
             was_on_track = t.on_track
             t.feed(wire.packet(op, body), now)
             if t.firmware is not None:
                 self._version.set()
             if self._acquisition_expired(now):
                 continue
-            if t.on_track:
+            if t.on_track and self.acquire_deadline is not None:
                 self.acquire_deadline = None
+                self._report("recovered", "track acquired after parked status")
             if self.armed and t.charging:
                 self.fault(f"{self.vehicle.name} is on the charger")
             elif self.armed and (op == 0x2B or (op == 0x3F and len(body) >= 4)) and not t.on_track:
-                # Big Bang repeats its parked status while acquiring the
-                # first code. A real transition off the track or an explicit
-                # delocalization must always stop immediately.
-                if (self.automatic and op == 0x3F and was_on_track is False
+                # A battery flag can change while the same parked status is
+                # repeated. Never ignore a true -> false transition or 0x2b.
+                if (self.target and op == 0x3F and was_on_track is False
                         and self.started and self.started <= now < self.started + ACQUIRE_TIMEOUT
                         and t.last_position < self.started):
                     if self.acquire_deadline is None:
                         self.acquire_deadline = self.started + ACQUIRE_TIMEOUT
                         self._report("acquiring", "repeated parked status")
+                        if not self.automatic:
+                            self._target(min(self.target, CRAWL_SPEED), now)
                 else:
-                    self.fault(f"{self.vehicle.name} lost the track")
-            elif t.reports != previous and self.on_position:
-                self.on_position(t)
+                    cause = "localization lost" if op == 0x2B else "off-track status"
+                    self.fault(f"{self.vehicle.name} lost the track ({cause}). Check placement and re-arm.")
+            elif t.reports != previous:
+                fix = prior_fix if prior_fix >= self.started else 0
+                if (self.target or self.recovering) and self.position_expired(now, fix):
+                    self._position_fault()
+                    continue
+                if self.on_position:
+                    self.on_position(t)
+                if self.recovering and self.armed:
+                    self._report("recovered", f"piece {t.piece} after {now-prior_fix:.3f}s")
+                self.progress_fix = None
+                self.recovering = False
             elif op == 0x29 and len(body) >= 2 and self.on_transition:
                 self.on_transition(t)
 
@@ -86,6 +106,51 @@ class Drive:
             self.fault(f"{self.vehicle.name} did not acquire the track. Check placement.")
             return True
         return False
+
+    def position_expired(self, now, last_fix):
+        """One deadline for the BLE writer, race poller and incoming readings."""
+        if last_fix:
+            grace = RECOVERY_GRACE if self.recovering and self.progress_fix == last_fix else 0
+            return now - last_fix > POSITION_TIMEOUT + grace
+        return bool(self.started and now - self.started > POSITION_TIMEOUT + self.first_fix_grace)
+
+    def extend_first_fix(self, now):
+        # Only Quick Lineup calls this after observing a plausible wheel exit.
+        # A fixed allowance from the original motion request can never renew.
+        if (self.armed and self.automatic and 0 < self.target <= CRAWL_SPEED and self.started
+                and self.telemetry.on_track is True and not self.first_fix_grace
+                and self.telemetry.last_position < self.started and 0 <= now-self.started <= POSITION_TIMEOUT):
+            self.first_fix_grace = RECOVERY_GRACE
+            self._report("acquiring", "first track code pending after wheel exit")
+
+    def mapped_progress(self, now):
+        """A matched exit after a missing ordinary tile can support one slow search."""
+        t = self.telemetry
+        if (self.armed and not self.automatic and self.target and t.on_track is True
+                and t.last_position >= self.started and 0 < now-t.last_position < POSITION_TIMEOUT):
+            self.progress_fix = t.last_position
+
+    def _position_fault(self):
+        message = "No position reports. Check the track and vehicle."
+        if self.recovering:
+            message = "No position after slow recovery. Check track and reader."
+        (self.on_position_timeout or self.fault)(message)
+
+    def check_position(self, now):
+        if not self.armed or not (self.target or self.recovering):
+            return
+        t = self.telemetry
+        fix = t.last_position if t.last_position >= self.started else 0
+        if self.position_expired(now, fix):
+            self._position_fault()
+        elif (fix and self.progress_fix == fix and not self.recovering and t.on_track is True
+              and now-fix >= RECOVERY_AFTER):
+            # The deadline is anchored to the last optical code. Neither pings
+            # nor subsequent wheel exits can start another recovery window.
+            self.recovering = True
+            self.request = 0
+            self._target(min(self.target, CRAWL_SPEED), now)
+            self._report("recovering", "mapped wheel exit, seeking next optical code")
 
     def _disconnect(self, _):
         self.lost = True
@@ -147,8 +212,12 @@ class Drive:
         self._target(target, now)
 
     def _target(self, target, now):
-        if target and not self.target:
+        if target and not self.target and not self.recovering:
             self.started = now
+            self.first_fix_grace = 0.0
+            self.progress_fix = None
+        if not self.automatic and (self.acquire_deadline is not None or self.recovering):
+            target = min(target, CRAWL_SPEED)
         if target != self.target:
             self.target = target
             if not target:
@@ -172,6 +241,7 @@ class Drive:
         if error:
             return error
         self.armed = True
+        self.started = self.first_fix_grace = 0.0
         self.label = "Driving"
         self._report("armed", "yes")
         return ""
@@ -189,6 +259,8 @@ class Drive:
             return "Drive forward before changing lanes."
         if direction not in (-1, 1):
             return "Invalid direction."
+        if self.recovering or self.acquire_deadline is not None or self.telemetry.last_position <= self.last_lane:
+            return "Wait for a fresh lane reading."
         if monotonic() - self.last_lane < 0.45 or self.request:
             return "Wait for the lane change to finish."
         self.request = direction
@@ -201,6 +273,9 @@ class Drive:
         self.armed = False
         self.automatic = False
         self.acquire_deadline = None
+        self.started = self.first_fix_grace = 0.0
+        self.progress_fix = None
+        self.recovering = False
         self.last_input = 0.0
         self.target = self.request = 0
         if self.ready:
@@ -215,7 +290,8 @@ class Drive:
     async def _steer(self, now):
         direction, self.request = self.request, 0
         pos = self.telemetry
-        if pos.lane is None or now - pos.last_position > LANE_AGE or not pos.measured:
+        if (self.recovering or pos.last_position <= self.last_lane or pos.lane is None
+                or now - pos.last_position > LANE_AGE or not pos.measured):
             self.label = "Need lane reading"
             return
         lane = pos.lane + direction
@@ -242,8 +318,7 @@ class Drive:
             if self.armed and now - self.last_input > INPUT_TIMEOUT:
                 self.fault("Input timed out. Release the triggers and re-arm.")
             self._acquisition_expired(now)
-            if self.target and now - max(self.started, self.telemetry.last_position) > POSITION_TIMEOUT:
-                self.fault("No position reports. Check the track and vehicle.")
+            self.check_position(now)
             if self.need_stop:
                 await self._send(wire.STOP)
                 self.need_stop = False

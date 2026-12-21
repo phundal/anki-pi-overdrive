@@ -9,7 +9,7 @@ from . import protocol as w
 # Conservative windows around the two short sections and regular pieces on
 # the test oval. Reject the gaps between these ranges instead of guessing.
 def wheel_kind(wheels: tuple[int, int] | None, *, expected: Section | None = None,
-               optical: tuple[int, bool] | None = None) -> str:
+               optical: tuple[int, bool] | None = None, paired_curve=False) -> str:
     if wheels is None:
         raise ValueError("No wheel distances. Check the firmware and rescan.")
     left, right = wheels
@@ -18,11 +18,13 @@ def wheel_kind(wheels: tuple[int, int] | None, *, expected: Section | None = Non
     if 5 <= abs(delta) <= 13 and 29 <= mean <= 58:
         return "L" if delta < 0 else "R"
     # Guardian reported 37/41 cm on known left curves, one centimetre
-    # short of the standalone threshold. Require independent agreement from
-    # the mapped turn, its orientation and the actual optical ID on this exit.
-    if abs(delta) == 4 and 29 <= mean <= 58 and expected is not None:
+    # short of the standalone threshold. Require map agreement, or two
+    # distinct forward codes on the same curve during a new scan.
+    if abs(delta) == 4 and 29 <= mean <= 58:
         turn = "L" if delta < 0 else "R"
-        if expected.kind == turn and optical == (expected.piece, expected.reverse):
+        if expected and expected.kind == turn and optical == (expected.piece, expected.reverse):
+            return turn
+        if not expected and paired_curve and optical and optical[0] in w.CURVES:
             return turn
     if abs(delta) <= 3:
         if 18 <= mean <= 26:
@@ -149,6 +151,8 @@ class Navigator:
         self.scan = []
         self.index = None
         self.observed = None
+        self.paired_curve = False
+        self.first_offset = None
         self.seeking = 0
         self.staged = staged
         self.awaiting = False
@@ -210,8 +214,15 @@ class Navigator:
         expected = self.expected
         if expected and (expected.piece, expected.reverse) != optical:
             raise ValueError(f"Expected piece {expected.piece}, saw {t.piece}. Check direction or rescan.")
+        progress = fraction(t)
+        if not self.observed:
+            self.first_offset = t.optical
+            self.paired_curve = False
+        elif (self.circuit is None and t.piece in w.CURVES and t.optical == self.first_offset
+              and progress > self.last_fraction):
+            self.paired_curve = True
         self.observed = optical
-        self.last_index, self.last_fraction = self.index, fraction(t)
+        self.last_index, self.last_fraction = self.index, progress
         self.progress = self.last_fraction
         if self.pending:
             self.pending = None
@@ -262,7 +273,7 @@ class Navigator:
                 # accumulated before parking. Discard this partial loop,
                 # checking later sections until the 34/33 start is found.
                 if self.seeking > 1:
-                    kind = wheel_kind(t.wheels)
+                    kind = wheel_kind(t.wheels, optical=obs, paired_curve=self.paired_curve)
                     if obs:
                         Section(obs[0], kind, obs[1])
                     elif kind == "A":
@@ -283,7 +294,7 @@ class Navigator:
                 raise ValueError("Invalid first start-line boundary.")
             kind = "F"
         else:
-            kind = wheel_kind(t.wheels, expected=self.expected, optical=obs)
+            kind = wheel_kind(t.wheels, expected=self.expected, optical=obs, paired_curve=self.paired_curve)
         self.last_boundary = now
         if self.expected and self.expected.kind != kind:
             raise ValueError(f"Wheel geometry {kind} conflicts with mapped {self.expected.kind}.")
@@ -356,6 +367,7 @@ class QuickLineup(Navigator):
     def __init__(self, circuit):
         super().__init__(circuit, park=True)
         self.candidates = set(range(len(circuit.sections)))
+        self.needs_fix = False
 
     def _match(self, indices):
         self.candidates = set(indices)
@@ -367,7 +379,7 @@ class QuickLineup(Navigator):
     def speed(self):
         # Acquire a position and negotiate the approach at low speed. Accelerate
         # only on a unique match away from the stripe.
-        return 300 if self.expected and self.expected.kind in ("S", "L", "R") else 180
+        return 300 if not self.needs_fix and self.expected and self.expected.kind in ("S", "L", "R") else 180
 
     def position(self, t):
         now = t.last_position
@@ -379,6 +391,7 @@ class QuickLineup(Navigator):
         sections = self.circuit.sections
         self._match(i for i in self.candidates if (sections[i].piece, sections[i].reverse) == reading)
         first = self.last_fix is None
+        self.needs_fix = False
         self.last_fix, self.observed = now, reading
         self.last_index = self.index
         self.progress = self.last_fraction = fraction(t)
@@ -401,14 +414,20 @@ class QuickLineup(Navigator):
             if first:
                 # The reader may have started between the final code and an exit.
                 return
-            raise ValueError("No optical check for a section.")
+            # Hold a slow, straight course over one missed ordinary section
+            # only if its slot was unique and the wheel exit agrees. The next
+            # code still has to match. Never infer either half of the stripe.
+            if (self.needs_fix or self.last_fix is None or not self.expected
+                    or self.expected.kind not in ("L", "R", "S")):
+                raise ValueError("No optical check for a section.")
+            self.needs_fix = True
         if now - self.last_fix > 2:
             raise ValueError("Stale optical reading.")
         sections = self.circuit.sections
         if not first:
             kind = wheel_kind(t.wheels, expected=self.expected, optical=self.observed)
             self._match(i for i in self.candidates if sections[i].kind == kind)
-        if self.observed[0] == w.APPROACH:
+        if self.observed and self.observed[0] == w.APPROACH:
             # Starting partway along 34 leaves only a partial straight to measure.
             # Never use a short wheel packet alone as evidence of the grid.
             if first and (not t.wheels or abs(t.wheels[0]-t.wheels[1]) > 3

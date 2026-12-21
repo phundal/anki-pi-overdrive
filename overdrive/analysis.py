@@ -51,7 +51,7 @@ class Trial:
             return None
         item, self.current = self.current, {}
         try:
-            kind = wheel_kind(t.wheels, expected=nav.expected, optical=nav.observed)
+            kind = wheel_kind(t.wheels, expected=nav.expected, optical=nav.observed, paired_curve=nav.paired_curve)
         except ValueError:
             kind = "?"
         left, right = t.wheels or ("", "")

@@ -100,6 +100,7 @@ class Telemetry:
     raw_offset: float | None = None
     optical: float | None = None
     charging: bool | None = None
+    battery_low: bool = False
     on_track: bool | None = None
     last_rx: float = 0.0
     last_position: float = 0.0
@@ -147,6 +148,7 @@ class Telemetry:
                 self.wheels = (body[14], body[15]) if len(body) == 16 else None
             elif op == 0x3F and len(body) >= 4:
                 self.on_track, self.charging = bool(body[0] & 1), bool(body[1] & 1)
+                self.battery_low = bool(body[2] & 1)
                 if not self.on_track:
                     self.optical = None
             elif op == 0x2B:

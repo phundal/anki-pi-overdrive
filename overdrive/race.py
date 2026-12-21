@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from time import monotonic
 
 from . import protocol as wire
-from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT
-from .track import Navigator, QuickLineup
+from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT, RECOVERY_AFTER
+from .track import Navigator, QuickLineup, wheel_kind
 
 
 @dataclass
@@ -152,6 +152,20 @@ class Race:
     def transition(self, p, t):
         self._update(p, t, True)
 
+    def check_quick_position(self, p, entry, now):
+        d = p.drive
+        if d.position_expired(now, entry.last_fix):
+            if entry.last_fix:
+                message = "No recent optical position."
+            else:
+                message = f"No first track code in {POSITION_TIMEOUT+d.first_fix_grace:.1f}s."
+        elif now - (entry.course.last_exit or d.started or self.since) > 6:
+            message = "No piece boundary for 6s."
+        else:
+            return True
+        self.navigation_error(f"P{p.number} · {message}")
+        return False
+
     def _update(self, p, t, boundary):
         if not p.drive or p.drive.closing or not p.drive.armed:
             return
@@ -160,16 +174,37 @@ class Race:
         entry = self.entries[p.number]
         automatic = self.phase != "Racing"
         nav = entry.course
-        if not boundary:
+        if self.phase == "Quick lineup":
+            now = t.last_transition if boundary else t.last_position
+            if not self.check_quick_position(p, entry, now):
+                return
+            if not entry.last_fix and boundary:
+                try:
+                    kind = wheel_kind(t.wheels)
+                except ValueError:
+                    kind = None
+                if kind in ("L", "R", "S") and any(s.kind == kind for s in self.track.sections):
+                    p.drive.extend_first_fix(now)
+        elif not boundary:
             if automatic and t.last_position - (entry.last_fix or self.since) > POSITION_TIMEOUT:
                 self.navigation_error(f"P{p.number} missed position reports. Check the track.")
                 return
-            entry.last_fix = t.last_position
+        missed_tile = (boundary and self.phase == "Racing" and nav.observed is None
+                       and nav.expected and nav.expected.kind in ("S", "L", "R"))
         try:
             crossing = nav.transition(t) if boundary else nav.position(t)
         except ValueError as exc:
             self.navigation_error(f"P{p.number} · {exc}")
             return
+        if (missed_tile and nav.last_boundary == t.last_transition and nav.expected
+                and nav.expected.kind in ("S", "L", "R")):
+            p.drive.mapped_progress(t.last_transition)
+        if not boundary:
+            if (self.phase == "Quick lineup" and not entry.last_fix and p.drive.started
+                    and t.last_position-p.drive.started >= RECOVERY_AFTER and self.c.trace):
+                self.c.trace(p.drive.vehicle.tag, "recovered",
+                             f"first track code {t.piece} after {t.last_position-p.drive.started:.3f}s")
+            entry.last_fix = t.last_position
         if automatic:
             if not boundary:
                 if entry.lane is None:
@@ -192,6 +227,8 @@ class Race:
                 if all(e.arrived for e in self.entries.values()):
                     self.change("Lineup", "Stopping all vehicles at the start line.")
             elif self.phase == "Quick lineup":
+                if nav.needs_fix and self.c.trace:
+                    self.c.trace(p.drive.vehicle.tag, "acquiring", "wheel exit matched, checking next piece")
                 p.drive.formation_speed(nav.speed)
             elif ((not boundary and t.piece == wire.APPROACH and nav.index is not None)
                   or (nav.expected and nav.expected.kind == "A")):
@@ -269,9 +306,7 @@ class Race:
                     if not d.armed or not d.automatic:
                         self.c.stop_all("Lineup control interrupted. Check all vehicles.")
                         return
-                    if (now - (e.last_fix or self.since) > POSITION_TIMEOUT
-                            or now - (e.course.last_exit or self.since) > 6):
-                        self.navigation_error(f"P{p.number} lost position or missed a boundary.")
+                    if not self.check_quick_position(p, e, now):
                         return
                     if not d.target and now - self.since >= .25:
                         d.formation_speed(e.course.speed)
@@ -307,6 +342,8 @@ class Race:
 
     def status(self, p):
         entry = self.entries.get(p.number)
+        if p.drive and p.drive.recovering:
+            return "Finding track code"
         if self.phase == "Scan setup" and self.scout == p.number:
             return "Confirm scan"
         if self.phase == "Scanning" and self.scout == p.number:
@@ -323,7 +360,9 @@ class Race:
             if entry.arrived:
                 return "At line · holding"
             if self.phase == "Quick lineup":
-                if entry.course.index is None:
+                if not entry.last_fix:
+                    return "Seeking first code"
+                if entry.course.index is None or entry.course.needs_fix:
                     return "Locating vehicle"
                 if entry.course.expected.kind == "A":
                     return "Approaching line"
@@ -340,6 +379,8 @@ class Race:
 
     def hint(self, p):
         key = "Enter" if p.pad == "Keyboard" else "Cross"
+        if self.phase == "Racing" and p.drive and p.drive.recovering:
+            return "Seeking the next track code. Speed limited, lane changes paused. Brake or Space to stop."
         if self.phase == "Scan setup":
             key = "Enter" if self.c.players[self.scout-1].pad == "Keyboard" else "Cross"
             return f"Only P{self.scout} on track, just before stripe. Clear the track. {key} starts movement. Space cancels."

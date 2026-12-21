@@ -30,7 +30,7 @@
 - **No PAD** — Try a known USB data cable and a direct port. Check whether the controller appears as a USB device in System Information. Reconnect the controller and close other controller tools.
 - **No cars** — Check Bluetooth permissions and competing apps. Wake the car, remove it from its charger and scan again. If testing with multiple vehicles, use Circle to release each before rescanning.
 - **Ready but no motion or no lane fix** — Check the light flash, trigger bars, firmware number, track placement and wheel movement. Use a regular straight and repeat with a different car. Save the CSV. Firmware variants may require different commands. Avoid repeatedly applying full throttle.
-- **No fresh readings** — Piece and lane readings clear when stale. The drive test disarms after two seconds of requested movement without position data. Check the vehicle and reconnect if needed.
+- **No fresh readings** — Piece and lane readings clear when stale. Free drive disarms after two seconds of requested movement without position data. For Quick Lineup or Racing, check the [recovery rules](../README.md#when-a-track-reading-drops-out). If the car shows **LOW BATTERY**, charge it before another trial. Check the vehicle and reconnect if needed.
 - **No voltage** — Some firmware may omit battery reports. Record the symptom for comparison. Battery upgrades make a voltage-to-charge estimate unreliable, so the display uses volts.
 
 ## Check the start line with a single vehicle

@@ -104,6 +104,8 @@ def summarize(path):
                 mode = value
             if event == "warning":
                 warnings.append(f"{last:7.2f}s  {value}")
+            elif event in ("acquiring", "recovering", "recovered"):
+                warnings.append(f"{last:7.2f}s  {tag}  {event} · {value}")
             if tag:
                 vehicles.setdefault(tag, Stats()).record(last, event, value)
     count = len(vehicles)

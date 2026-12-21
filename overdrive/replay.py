@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import protocol as w
 from .analysis import Trial, slot_summary
+from .drive import POSITION_TIMEOUT, RECOVERY_GRACE
 from .session import summarize
 from .saved_track import decode
 from .track import Circuit, Navigator, Pass, QuickLineup
@@ -24,6 +25,7 @@ class Replay:
     boundaries: int = 0
     starts: int = 0
     grid_stops: int = 0
+    recovery_fix: float | None = None
     phase: str = ""
     trials: list[Trial] = field(default_factory=list)
     plan: tuple[int, int] = (0, 0)
@@ -32,8 +34,12 @@ class Replay:
         if self.run and self.run.pending:
             self.reviews.append(f"{self.run.pending:.3f}s · no confirming tile before stop")
         self.run = None
+        self.recovery_fix = None
 
     def receive(self, now, event, value):
+        if event == "recovering" and self.run and self.trials[-1].phase == "Racing":
+            self.recovery_fix = self.run.last_fix
+            return
         if event == "map" and self.trials and self.trials[-1].phase == "Scanning":
             self.trials[-1].outcome = "map accepted"
             return
@@ -105,8 +111,9 @@ class Replay:
                     trial.position(t, now)
                 else:
                     sample = trial.boundary(t, now, self.run)
-                if self.run.last_fix is not None and now - self.run.last_fix > 2:
-                    raise ValueError("optical gap over two seconds")
+                limit = POSITION_TIMEOUT + (RECOVERY_GRACE if self.recovery_fix == self.run.last_fix else 0)
+                if self.run.last_fix is not None and now - self.run.last_fix > limit:
+                    raise ValueError(f"optical gap over {limit:g} seconds")
                 cross = self.run.position(t) if op == 0x27 else self.run.transition(t)
                 if cross:
                     self.track = self.run.circuit
