@@ -87,8 +87,9 @@ class RecoveryTests(unittest.TestCase):
                 self.assertEqual((d.curve_limit, d.target), (0, 0))
                 p.sample(1, 0, self.now)
                 self.assertEqual(d.target, 800)
-                self.assertEqual([kind for _,kind,_ in rows if kind.startswith("curve_")],
-                                 ["curve_assist", "curve_clear"])
+                expected = ["curve_assist", "curve_progress", "curve_clear"] if race else [
+                    "curve_assist", "curve_clear"]
+                self.assertEqual([kind for _,kind,_ in rows if kind.startswith("curve_")], expected)
                 feed(boundary(18))
                 second = bytearray(code(40, speed=650))
                 second[2] += 1
@@ -109,6 +110,61 @@ class RecoveryTests(unittest.TestCase):
         self.c.command(self.p, "confirm")
         self.advance(.27)
         self.assertEqual(self.d.target, CRAWL_SPEED)
+
+    def start_reacquisition(self):
+        self.r.entries[1] = Entry(self.r.driving_course(self.d), laps=2)
+        self.assertFalse(self.d.arm())
+        self.r.change("Racing", "Go")
+        self.advance(.05, 1)
+        self.send(code(33, speed=800))
+        self.advance(.2, 1)
+        self.send(boundary(33))
+        self.advance(.2, 1)
+        self.send(code(17, speed=1000))
+        self.advance(.2, 1)
+        self.send(wire.packet(0x29, bytes(14) + bytes((35, 50))))
+        self.assertEqual(self.d.curve_limit, 500)
+        self.assertEqual(self.r.entries[1].laps, 2)
+
+    def test_duplicate_marks_cannot_renew_second_fix_deadline(self):
+        self.start_reacquisition()
+        self.advance(1.1, 1)
+        first = code(18, speed=500)
+        self.send(first)
+        deadline = self.d.curve_until
+        self.assertAlmostEqual(deadline, self.now + 1.25)
+        for _ in range(3):
+            self.advance(.4, 1)
+            self.send(first)
+            self.assertEqual((self.d.target, self.d.curve_until), (500, deadline))
+        self.advance(.06, 1)
+        self.assertFalse(self.d.armed)
+        self.assertIn("second track code", self.c.message)
+        self.assertEqual(self.d.curve_until, 0)
+
+    def test_wheels_and_pings_alone_cannot_extend_first_fix_deadline(self):
+        self.start_reacquisition()
+        original = self.d.curve_until
+        self.advance(.8, 1)
+        self.send(boundary(18))
+        self.advance(.6, 1)
+        self.send(wire.packet(0x17))
+        self.assertEqual(self.d.curve_until, original)
+        self.advance(.11, 1)
+        self.assertFalse(self.d.armed)
+        self.assertIn("first track code", self.c.message)
+
+    def test_bad_fix_or_explicit_track_loss_still_stops_during_confirmation(self):
+        for packet in (wire.packet(0x2b), code(18, flags=0x20), code(36, speed=500)):
+            with self.subTest(packet=packet):
+                self.setUp()
+                self.start_reacquisition()
+                self.advance(1.1, 1)
+                self.send(code(18, speed=500))
+                self.advance(.5, 1)
+                self.send(packet)
+                self.assertFalse(self.d.armed)
+                self.assertTrue(self.d.need_stop)
 
     def racing(self):
         self.r.entries[1] = Entry(Navigator(self.r.track, staged=True))

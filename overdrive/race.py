@@ -75,10 +75,14 @@ class Race:
     @staticmethod
     def follow(drive, nav, t, boundary):
         previous = nav.assist
+        deadline = previous.deadline if previous else None
         rejoining = nav.rejoining
         crossing = nav.read(t, boundary)
         if nav.assist is not previous:
             drive.curve_assist(nav.assist)
+        elif previous and previous.deadline > deadline:
+            remaining = previous.deadline - t.last_position
+            drive._report("curve_progress", f"piece {t.piece} · {remaining:.2f}s to confirm forward progress")
         if nav.gap_reason:
             drive._report("lap_unverified", nav.gap_reason)
         if (rejoining or nav.gap_reason) and not nav.rejoining:

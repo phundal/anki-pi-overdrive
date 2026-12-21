@@ -59,6 +59,8 @@ After a run, open **Reports** to compare each car's median reported speed with t
 
 In **Race** and **Free drive**, complete a clean lap to establish how the car handles the mapped bends. If the wheels travel unusually different distances but their average still fits a known bend, Trackside can briefly lower that car's speed limit by about 15%. The player card shows **Curve assist**. You can lift or brake at any time. Assist cancels turbo and pauses new lane commands until two fresh readings confirm forward progress on the mapped track. In Race, those readings can span lanes. Free drive requires them in the original lane. The next R2 reading then controls the full speed range again.
 
+In **Race**, a valid first track code received in time gives the car at least 1.25 seconds from that reading to reach a second distinct mark. This includes crossing the stripe during recovery. The affected car stays speed-limited until it confirms progress. Duplicate readings and wheel reports cannot restart the timer. If the car times out, the alert identifies the vehicle and which reading was missing.
+
 Wheel readings describe a bend the car has just left. The car handles steering. Trackside cannot prevent every slide or guarantee a recovery. Stop if a car leaves the track. Progressive calibration uses [a separate repeat rule](docs/CALIBRATION.md#progressive-speed-test) to keep assisted laps out of speed records.
 
 ### Turbo for overtaking

@@ -70,7 +70,8 @@ class Drive:
         self.first_fix_grace = 0.0
         self.progress_fix = None
         self.recovering = False
-        self.curve_limit = self.curve_resume = self.curve_until = 0
+        self.curve_limit = self.curve_resume = 0
+        self._curve = None
 
     def _report(self, kind, value):
         if self.trace:
@@ -177,7 +178,7 @@ class Drive:
         if not self.armed or not (self.target or self.recovering):
             return
         if self.curve_limit and now > self.curve_until:
-            self.fault("Curve assist timed out. Check the track and reader.")
+            self.fault(self._curve_timeout_message())
             return
         t = self.telemetry
         fix = t.last_position if t.last_position >= self.started else 0
@@ -288,6 +289,16 @@ class Drive:
         target = 0 if self.brake > DEAD_ZONE else 10 * round(self.effective_limit * demand / 10)
         self._target(min(target, self.curve_limit) if self.curve_limit else target, now)
 
+    @property
+    def curve_until(self):
+        # Both the BLE watchdog and the navigator must see the same deadline
+        # when a fresh optical report arrives during a race.
+        return self._curve.deadline if self._curve else 0
+
+    def _curve_timeout_message(self):
+        which = "second" if self._curve.first else "first"
+        return f"{self.vehicle.name} · Curve assist timed out waiting for the {which} track code."
+
     def curve_assist(self, correction):
         """Trim throttle only. The car retains steering and the driver retains the brake."""
         now = monotonic()
@@ -302,7 +313,7 @@ class Drive:
                 raise ValueError("Unconfirmed speed step before curve assist.")
             self._end_turbo("curve assist", now)
             self.request = 0
-            self.curve_until = correction.deadline
+            self._curve = correction
             if self.testing:
                 self.curve_resume = self.target
                 step = wire.TEST_SPEEDS.step
@@ -316,13 +327,14 @@ class Drive:
             self._report("curve_assist", f"{label} · cap {self.curve_limit} mm/s")
         elif self.curve_limit:
             if now > self.curve_until:
-                raise ValueError("Curve assist timed out. Check the track and reader.")
+                raise ValueError(self._curve_timeout_message())
             if self.testing:
                 if self.test_written != self.curve_limit or self.telemetry.battery_low:
                     raise ValueError("Curve speed change was not confirmed.")
                 self._target(self.curve_resume, now)
             # Manual drivers regain the full range on their next trigger sample.
-            self.curve_limit = self.curve_resume = self.curve_until = 0
+            self._curve = None
+            self.curve_limit = self.curve_resume = 0
             self._report("curve_clear", "Two matching optical readings")
 
     def _target(self, target, now):
@@ -425,7 +437,8 @@ class Drive:
     def stop(self):
         self._end_turbo("stopped")
         self.stop_ack = 0.
-        self.curve_limit = self.curve_resume = self.curve_until = 0
+        self._curve = None
+        self.curve_limit = self.curve_resume = 0
         if self.armed:
             self._report("armed", "no")
         self.armed = False

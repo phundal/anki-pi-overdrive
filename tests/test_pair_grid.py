@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, call, patch
 from overdrive import protocol as w
 from overdrive.console import Console
 from overdrive.drive import Drive
+from overdrive.race import Entry
 from overdrive.replay import Replay
 from overdrive.simulator import fleet
 from overdrive.track import Circuit, Navigator, RollingFormation, Section
@@ -324,6 +325,65 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         replay.receive(1.1, "armed", "no")
         self.assertEqual(len(replay.reviews), 1)
         self.assertFalse(replay.passes)
+
+    def test_thermo_stripe_and_next_straight_confirm_after_old_timeout(self):
+        # Thermo's optical and wheel sequence on the eight-piece oval.
+        # Clock in seconds relative to 2180 in the Thermo/Skull session.
+        self.r.track = OVAL
+        self.r.change("Countdown", "Ready")
+        for player in self.players:
+            drive = player.drive
+            self.assertFalse(drive.arm())
+            self.r.entries[player.number] = Entry(self.r.driving_course(drive, grid_start=True))
+        self.r.change("Racing", "GO")
+        a, b = self.a.drive, self.b.drive
+        start = self.now
+        replay = Replay(track=OVAL, phase="Countdown", grid_start=True)
+        replay.receive(start, "armed", "yes")
+        replay.receive(start, "phase", "Racing")
+
+        def at(seconds, packet=None):
+            self.tick(start + seconds - self.now, 1., float(seconds >= 3.121527))
+            for d in (a, b):
+                d.check_position(self.now)
+            if packet:
+                a._notification(None, packet)
+                replay.receive(self.now, "rx", packet.hex())
+
+        for seconds, packet in (
+                (.212, wheels(34, 34)), (.511, wheels(23, 23)),
+                (.721, code(36, 1, 1027, 64)), (1.111, wheels(56, 56)),
+                (1.502, wheels(47, 34)), (1.922, wheels(47, 39)),
+                (2.285, code(39, 1, 1406, 64)), (2.341, wheels(56, 57)),
+                (2.671022, bytes.fromhex("102720289defb3418705070000fa007805")),
+                (2.730986, wheels(56, 56))):
+            at(seconds, packet)
+        a.start_turbo()
+        at(3.121527, wheels(49, 31))
+        self.assertEqual((a.target, a.curve_limit, a.turbo_until), (500, 500, 0))
+        original = a.curve_until
+        at(3.422780, wheels(49, 37))
+        at(3.871031, wheels(31, 33))
+        self.assertEqual(a.curve_until, original)
+        at(4.232158, bytes.fromhex("10270a219defb341fe01070000fa00f401"))
+        self.assertFalse(self.r.entries[1].course.rejoining)
+        self.assertGreater(a.curve_until, original)
+        at(4.290978, wheels(22, 22))
+        at(4.644646)  # Previous global STOP.
+        self.assertGreater(self.now, original)
+        self.assertEqual((self.r.phase, a.target, b.target), ("Racing", 500, 1000))
+        at(4.684524, bytes.fromhex("102711249defb341f001470000fa00f401"))
+        self.tick(.02, 1., 1.)
+        self.assertEqual((a.curve_limit, a.target, b.target), (0, 1000, 1000))
+        self.assertTrue(a.armed and b.armed)
+        self.assertGreater(a.turbo_ready_at, self.now)
+        self.assertEqual(self.r.entries[1].laps, 0)
+        self.assertFalse(replay.passes or replay.run.assist or replay.run.rejoining)
+        self.assertEqual(replay.run.index, 1)
+        self.assertEqual(len(replay.reviews), 1)
+        self.assertIn("lap unverified", replay.reviews[0])
+        progress, = [v for _, k, v in self.rows if k == "curve_progress"]
+        self.assertIn("piece 33", progress)
 
     def test_first_lap_turbo_uses_formation_only_to_assist_with_confirmed_return(self):
         # Skull's eight-piece route. A complete low-speed formation and launch

@@ -13,6 +13,8 @@ APPROACH_REMAINING_MM = 165
 LAST_MARK_REMAINING_MM = 15
 BUMPER_SETTINGS = range(10, 91, 5)
 DEFAULT_BUMPER_MM = 45
+# A 560 mm straight takes 1.12 s at the 500 mm/s recovery limit.
+RACE_CONFIRM_SECONDS = 1.25
 
 
 class TrackingGap(ValueError):
@@ -162,13 +164,20 @@ class CurveAssist:
         if not racing and (t.tracked_lane != self.lane or t.lane != self.lane
                            or t.lateral.pending is not None or abs(t.optical-self.offset) > 9):
             raise ValueError("Lost the lane during curve assist.")
-        fix = index, fraction(t)
+        # Reacquisition has no map index until 33. Use the same boundary
+        # counter on both sides of that anchor so it is processed only once.
+        fix = (t.transitions if self.slot < 0 else index), fraction(t), t.piece
         if self.first is None:
             self.first = fix
+            if racing:
+                # A timely first optical fix buys one interval for the next
+                # independent mark. Pings, wheels and repeats cannot renew it.
+                self.deadline = max(self.deadline, t.last_position + RACE_CONFIRM_SECONDS)
             return False
         # Curves have two or three codes per row. Moving sideways alone
         # can shift the fractional position without reaching another mark.
-        return index != self.first[0] or fix[1] - self.first[1] > (.25 if racing else 0)
+        return (fix[0] != self.first[0] or
+                (fix[2] == self.first[2] and fix[1] - self.first[1] > (.25 if racing else 0)))
 
 
 def fraction(t: w.Telemetry) -> float:
@@ -612,15 +621,14 @@ class Navigator:
             if t.lane is None or t.flags is None or t.flags & 0x20 or not t.on_track or not self._on_route(t):
                 raise ValueError("Lost the mapped route during recovery.")
             self.last_fix = t.last_position
-            if self.assist and self.assist.confirmed(t.transitions, t, racing=True):
-                self.assist = None
             if t.piece != w.LINE:
+                if self.assist and self.assist.confirmed(self.index, t, racing=True):
+                    self.assist = None
                 return
-            # The next optical 33 is an anchor, never a scoring event.
+            # Let position() check this optical 33 once. It starts a fresh
+            # lap without earning credit or resetting the confirmation clock.
             self.rejoining = ""
             self.seeking = 0
-            if self.assist:
-                self.assist.first = None
         try:
             return self.transition(t) if boundary else self.position(t)
         except TrackingGap as error:
