@@ -11,7 +11,7 @@ ACTIONS = {
     pg.CONTROLLER_BUTTON_A: "confirm",     # DualShock Cross
     pg.CONTROLLER_BUTTON_B: "release",     # Circle
     pg.CONTROLLER_BUTTON_Y: "scan",        # Triangle
-    pg.CONTROLLER_BUTTON_X: "map",         # Square
+    pg.CONTROLLER_BUTTON_X: "square",      # Scan in setup, turbo when driving
     pg.CONTROLLER_BUTTON_START: "stop",    # Options
     pg.CONTROLLER_BUTTON_DPAD_UP: "up",
     pg.CONTROLLER_BUTTON_DPAD_DOWN: "down",
@@ -19,7 +19,7 @@ ACTIONS = {
     pg.CONTROLLER_BUTTON_DPAD_RIGHT: "right",
 }
 KEYS = {
-    pg.K_t: "map",
+    pg.K_t: "map", pg.K_b: "turbo",
     pg.K_RETURN: "confirm", pg.K_BACKSPACE: "release",
     pg.K_UP: "up", pg.K_DOWN: "down", pg.K_LEFT: "left", pg.K_RIGHT: "right",
 }

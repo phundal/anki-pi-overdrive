@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from math import ceil
 import re
 from time import monotonic
 
 import pygame as pg
+
+from .protocol import MAX_SPEED
 
 SIZE = 1280, 800
 BG = "#0c1016"
@@ -100,6 +103,16 @@ def prompt(s, value, x, y, size, color, style="body", *, limit=None):
 
 def tag(s, name, x, y, color=MUTED):
     text(s, name, x, y, 15, color, "mono")
+
+
+def driving_controls(c, keyboard):
+    controls = ("Up  Gas     Down  Brake     Left / Right  Lane" if keyboard else
+                "R2  Gas     L2  Brake     D-pad  Lane")
+    if c.turbo_seconds and c.speed_limit < MAX_SPEED:
+        key = "B" if keyboard else "Square"
+        controls += f"     {key}  Turbo {c.turbo_seconds}s"
+    stop = "Space" if keyboard else "Options / Space"
+    return controls + f"     {stop}  " + ("End check and stop all" if c.checking else "Stop all")
 
 
 def emblem(s):
@@ -298,7 +311,10 @@ class Display:
                          78, TEXT, "big", limit=200)
             tag(s, "MM/S", 447+width, 283)
             target = d.target if d else 0
-            tag(s, f"TARGET  {target} / {c.speed_limit}", 440, 325)
+            limit = d.effective_limit if d else c.speed_limit
+            tag(s, f"TARGET  {target} / {limit}", 440, 325)
+            if d and d.turbo_until > now:
+                tag(s, "TURBO", 633, 325, AMBER)
             gauge(s, 440, 365, "R2  GAS", p.gas, accent)
             gauge(s, 633, 365, "L2  BRAKE", p.brake, RED)
         box(s, 440, 429, 352, 1, BORDER, 0)
@@ -314,7 +330,7 @@ class Display:
         road(s, 839, 165, 382, 326, car, t.lane if fresh else None,
              self.distance, PAINT[p.cursor%6])
 
-    def slots(self, console):
+    def slots(self, console, now):
         s = self.canvas
         for i, player in enumerate(console.players):
             x = 413 + i * 213
@@ -328,8 +344,14 @@ class Display:
             tag(s, f"P{i+1}", x+16, 551, hue)
             low = d and d.telemetry.battery_low
             device = "KEYS" if player.pad == "Keyboard" else "PAD" if player.pad else "OPEN"
+            boosting = d and d.turbo_until > now
+            if boosting:
+                remaining = d.turbo_until - now
+                device = f"TURBO {ceil(remaining*10)/10:.1f}s"
+                box(s, x+16, 638, 164, 4, BORDER, 2)
+                box(s, x+16, 638, max(2, round(164*remaining/d.turbo_seconds)), 4, AMBER, 2)
             text(s, "LOW BATTERY" if low else device, x+179, 551, 14,
-                 AMBER if low else MUTED, "mono", right=True)
+                 AMBER if low or boosting else MUTED, "mono", right=True)
             unused = console.calibrate and console.race.phase != "Lobby" and not d
             label = "Unused" if unused else "Choose car" if player.pad else "No controller"
             text(s, d.vehicle.name if d else label,
@@ -374,8 +396,9 @@ class Display:
         box(s, 32, 81, 1216, 1, BORDER, 0)
         p = c.focus
         self.garage(c,p)
-        self.details(c,p,monotonic())
-        self.slots(c)
+        now = monotonic()
+        self.details(c, p, now)
+        self.slots(c, now)
         box(s, 32, 670, 1216, 58, SUB, 10)
         d = p.drive
         warn = c.warning and (monotonic() - c.message_time < 6 or not d)
@@ -447,6 +470,8 @@ class Display:
                 controls = ("Left / Right  Brake earlier / later next time     Enter  Confirm     Space  Stop"
                             if p.pad == "Keyboard" else
                             "D-pad left / right  Brake earlier / later next time     Cross  Confirm     Options  Stop")
+        if d and d.armed and not d.automatic and (not c.race or c.race.phase == "Racing"):
+            controls = driving_controls(c, p.pad == "Keyboard")
         if c.calibrate:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else

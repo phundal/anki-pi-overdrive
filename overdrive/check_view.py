@@ -1,6 +1,6 @@
 """All driver inputs and vehicle feedback on one TV panel."""
 from .display import (AMBER, BG, BORDER, CARD, COLORS, DIM, MINT, MUTED, RED, SUB, TEXT,
-                      box, prompt, tag, text)
+                      box, driving_controls, prompt, tag, text)
 
 
 def trigger_bar(s, x, y, value, hue):
@@ -93,8 +93,7 @@ def instructions(view, c, warning):
         hint = "Connect each test vehicle. Start check records inputs and reports. It leaves all motors disarmed."
     prompt(view.canvas, hint, 52, 686, 20, AMBER if warning else TEXT, "bold", limit=1175)
     if c.checking:
-        controls = ("Up  Gas     Down  Brake     Left / Right  Lane     Space  End check and stop all" if c.keyboard
-                    else "R2  Gas     L2  Brake     D-pad  Lane     Options / Space  End check and stop all")
+        controls = driving_controls(c, c.focus.pad == "Keyboard")
     else:
         controls = ("Enter  Connect     Backspace  Release     C  Start check     D  Free drive" if c.keyboard
                     else "Cross  Connect     Circle  Release     L1 / C  Start check     R1 / D  Free drive")

@@ -9,7 +9,7 @@
 - [ ] Build a flat [MicroLoop](https://support.anki.bot/article/243-the-modular-track) with the start/finish piece, one straight opposite it and two curves at each end. Use the floor with clear space around the loop. Omit the Power Zone and jumps.
 - [ ] Keep other vehicles asleep. Close phone apps that might connect to the vehicle. Plug a DualShock 4 directly into USB using a **data** cable. Use a powered data hub later for four controllers.
 - [ ] Double-click **Trackside.command**. To test the pad first, choose **Free drive → Simulator → Controllers only → Open free drive**. Complete the [track check](../README.md#check-the-track) and verify R2, L2 and the D-pad against a simulated car. Press **Esc** to return Home.
-- [ ] Choose **Free drive → Real cars**, select **500** under **Top speed (mm/s)** for this first check, then click **Open free drive**. Look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
+- [ ] Choose **Free drive → Real cars**, select **500** under **Top speed (mm/s)** and set **Turbo duration** to **Off** for this first check. Click **Open free drive**. Look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
 
 ## Check one vehicle
 
@@ -30,6 +30,8 @@
 ## Try a higher speed
 
 With one charged car, select **650** on Home and repeat the Free drive checks. Ease into R2 on a straight and brake earlier. Check that it holds its lane through the curves and stops reliably. In **Reports**, compare the full throttle target, median reported speed and position gaps. Try **800** only after a clean test at 650. Return to a lower setting if the vehicle slides or loses track readings. The limit applies to every player and resets to 650 when you reopen the app.
+
+For a short [turbo test](../README.md#turbo-for-overtaking), keep the normal limit at **650** and set **Turbo duration** to **2 s**. On a clear stretch, hold full R2 and tap **□** once. Watch the target change from 650 to 800 and back to 650 as the player card counts down. Release R2 or brake to end the boost early. Check **Reports** for the activation count and any gaps in position reports.
 
 ## Troubleshooting
 

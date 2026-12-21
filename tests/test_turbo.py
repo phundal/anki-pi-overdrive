@@ -1,0 +1,147 @@
+"""Manual turbo through the normal input, safety and simulated BLE paths."""
+import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
+import unittest
+from unittest.mock import patch
+
+from overdrive import protocol as wire
+from overdrive.console import Console
+from overdrive.drive import CRAWL_SPEED, Drive
+from overdrive.session import Recorder, summarize
+from overdrive.simulator import fleet
+from tests import confirm_map
+from tests.test_drive import until
+
+
+class TurboTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = self.enterContext(patch("overdrive.drive.monotonic", return_value=10.0))
+
+    def manual(self, **settings):
+        d = Drive(fleet()[0], self.fail, **settings)
+        d.ready = True
+        d.sample(0, 0, 10)
+        self.assertEqual(d.arm(), "")
+        return d
+
+    def test_tap_needs_gas_and_cannot_extend_or_reset_position_timeout(self):
+        d = self.manual()
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until), (0, 0))
+        d.sample(1, 0, 10)
+        self.assertEqual(d.target, 650)
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until), (800, 12))
+        for step in range(1, 8):
+            self.clock.return_value = 10 + step/4
+            d.sample(.628, 0, self.clock())
+            d.start_turbo()
+            self.assertEqual((d.target, d.turbo_until, d.started), (480, 12, 10))
+        d.sample(.628, 0, 12)
+        self.assertEqual((d.target, d.turbo_until, d.effective_limit), (390, 0, 650))
+        d.sample(1, 0, 12.1)
+        self.assertEqual(d.target, 650)
+        self.clock.return_value = 12.1
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until, d.started), (800, 14.1, 10))
+
+    def test_brake_release_and_stop_cancel_without_resuming(self):
+        d = self.manual(speed_limit=500, turbo_seconds=5)
+        for gas, brake in ((1, .08), (.07, 0)):
+            d.sample(1, 0, 10)
+            d.start_turbo()
+            self.assertEqual((d.target, d.turbo_until), (800, 15))
+            d.sample(gas, brake, 10)
+            d.start_turbo()
+            self.assertEqual((d.target, d.turbo_until), (0, 0))
+            d.sample(1, 0, 10)
+            self.assertEqual(d.target, 500)
+        d.start_turbo()
+        d.stop()
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until), (0, 0))
+
+    def test_off_max_speed_and_invalid_setting(self):
+        for limit, seconds in ((650, 0), (800, 2)):
+            d = self.manual(speed_limit=limit, turbo_seconds=seconds)
+            d.sample(1, 0, 10)
+            self.assertTrue(d.start_turbo())
+            self.assertEqual((d.target, d.turbo_until), (limit, 0))
+        for value in (-1, .5, 6):
+            with self.assertRaises(ValueError):
+                self.manual(turbo_seconds=value)
+
+    def test_slow_recovery_cancels_turbo_and_blocks_new_boosts(self):
+        d = self.manual()
+        d.sample(1, 0, 10)
+        d.start_turbo()
+        d.telemetry.on_track = True
+        d.telemetry.last_position = 10
+        d.mapped_progress(11)
+        d.check_position(11.5)
+        self.assertTrue(d.recovering)
+        self.clock.return_value = 11.5
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until), (CRAWL_SPEED, 0))
+
+    def test_automatic_motion_takes_priority(self):
+        d = self.manual()
+        d.sample(1, 0, 10)
+        d.start_turbo()
+        d.formation_speed(300)
+        d.start_turbo()
+        self.assertEqual((d.target, d.turbo_until), (300, 0))
+
+    def test_square_still_opens_and_cancels_scan_setup(self):
+        c = Console(True, race=True)
+        p = c.focus
+        p.drive = d = Drive(c.cars[0], self.fail)
+        d.ready = True
+        c.command(p, "square")
+        self.assertEqual(c.race.phase, "Scan setup")
+        c.command(p, "square")
+        self.assertEqual(c.race.phase, "Lobby")
+        c.command(p, "turbo")
+        self.assertEqual((d.target, d.turbo_until), (0, 0))
+
+
+class TurboWriterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_writer_expires_between_samples_and_records_activation(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / "turbo.csv"
+        trace = self.enterContext(Recorder(path, True))
+        c = Console(True, trace, turbo_seconds=1)
+        self.addAsyncCleanup(c.shutdown)
+        confirm_map(c)
+        p = c.focus
+        c.choose(p)
+        d = p.drive
+        await until(lambda: d.ready)
+        p.sample(0, 0, monotonic())
+        c.choose(p)
+        p.sample(1, 0, monotonic())
+        await until(lambda: d._client.target == 650)
+        c.command(p, "square")
+        await until(lambda: d._client.target == 800)
+        self.assertEqual(d._client.acceleration, 1200)
+        deadline = d.turbo_until
+        while monotonic() < deadline - .2:
+            p.sample(1, 0, monotonic())
+            await asyncio.sleep(.02)
+        last = d.last_input
+        await until(lambda: d._client.target == 650)
+        self.assertGreaterEqual(monotonic(), deadline)
+        self.assertEqual((d.last_input, d._client.acceleration), (last, 975))
+        self.assertTrue(d.armed)
+        c.command(p, "square")
+        await until(lambda: d._client.target == 800)
+        p.sample(1, 1, monotonic())
+        await until(lambda: d._client.target == 0)
+        self.assertEqual(d._client.written[-1], wire.STOP)
+        self.assertFalse(d.turbo_until)
+        report = summarize(path)
+        self.assertIn("Turbo target up to 800 mm/s for 1s", report)
+        self.assertIn("2 turbo activations", report)
+        self.assertIn(",turbo,expired", path.read_text())
+        self.assertIn(",turbo,brake", path.read_text())

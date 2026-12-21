@@ -40,7 +40,7 @@ class MenuTests(unittest.TestCase):
     def test_controller_symbols_in_home_garage_race_and_reports(self):
         with patch("overdrive.display.face_button", wraps=face_button) as draw:
             self.menu.draw(self.view, 1)
-            self.assertEqual([call.args[0] for call in draw.call_args_list], ["Cross", "Circle"])
+            self.assertEqual([call.args[0] for call in draw.call_args_list], ["Square", "Cross", "Circle"])
             c = Console(race=True)
             confirm_map(c)
             c.attach("DualShock 4")
@@ -88,6 +88,10 @@ class MenuTests(unittest.TestCase):
         for speed in (500, 650, 800):
             click(("limit", speed))
             self.assertEqual(self.menu.speed_limit, speed)
+        self.assertEqual(self.menu.turbo_seconds, 2)
+        for seconds in (0, 1, 2, 3, 4, 5):
+            click(("turbo", seconds))
+            self.assertEqual(self.menu.turbo_seconds, seconds)
         for _ in range(4):
             click(("laps", -1))
         self.menu.draw(self.view, 1)
@@ -96,6 +100,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(click("open"), "open")
         click(("mode", "calibrate"))
         self.assertNotIn("limit", self.menu.fields)
+        self.assertNotIn("turbo", self.menu.fields)
         self.assertEqual(self.menu.speed, 300)
         self.assertEqual((self.menu.mode, self.menu.cal_laps), ("calibrate", 5))
         self.assertEqual(click("open"), "open")
@@ -125,9 +130,16 @@ class MenuTests(unittest.TestCase):
         for _ in range(3):
             press(pg.CONTROLLER_BUTTON_DPAD_LEFT)
         self.assertEqual(self.menu.speed_limit, 500)
+        press(pg.CONTROLLER_BUTTON_DPAD_DOWN)
+        for _ in range(3):
+            press(pg.CONTROLLER_BUTTON_DPAD_LEFT)
+        self.assertEqual(self.menu.turbo_seconds, 0)
+        for _ in range(6):
+            press(pg.CONTROLLER_BUTTON_DPAD_RIGHT)
+        self.assertEqual(self.menu.turbo_seconds, 5)
         press(pg.CONTROLLER_BUTTON_B)
         self.assertEqual(self.menu.focus, "modes")
-        for _ in range(4):
+        for _ in range(5):
             press(pg.CONTROLLER_BUTTON_A)
         self.assertEqual(press(pg.CONTROLLER_BUTTON_A), "open")
         self.assertEqual(self.menu.event(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE),
@@ -272,20 +284,21 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             await until(lambda: menu.reports)
             self.assertIn("Dynamo", " ".join(menu.reports.lines))
             keys(pg.K_ESCAPE, pg.K_DOWN, pg.K_RETURN, pg.K_LEFT, pg.K_RETURN, pg.K_LEFT,
-                 pg.K_RETURN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN)
+                 pg.K_RETURN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN)
             await until(lambda: len(sessions) == 2)
             race = sessions[1]
             self.assertFalse(race.demo)
             self.assertEqual(race.track_step, "scout")
             self.assertEqual(race.race.laps, 4)
             self.assertEqual(race.speed_limit, 800)
+            self.assertEqual(race.turbo_seconds, 3)
             self.assertTrue(race.race.quick)
             self.assertIsNone(race.scanner)
             self.assertFalse(any(p.drive for p in race.players))
             self.assertIs(pg.display.get_surface(), screen)
             keys(pg.K_ESCAPE)
             await until(lambda: pg.display.get_caption()[0].endswith("Home"))
-            keys(pg.K_DOWN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN)
+            keys(pg.K_DOWN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN, pg.K_RETURN)
             await until(lambda: len(sessions) == 3 and sessions[2].players[0].drive.ready)
             free = sessions[2]
             self.assertIsNone(free.race)
@@ -294,6 +307,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             keys(pg.K_RETURN)
             await until(lambda: free.track_step is None)
             self.assertEqual(free.players[0].drive.speed_limit, 800)
+            self.assertEqual(free.players[0].drive.turbo_seconds, 3)
             self.assertFalse(free.players[0].drive.armed)
             viewport = pg.Rect((0, 0), SIZE).fit(screen.get_rect())
             pos = viewport.x + 679*viewport.width//1280, viewport.y + 41*viewport.height//800

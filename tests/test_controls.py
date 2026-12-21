@@ -4,6 +4,7 @@ import ctypes
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 import unittest
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -14,6 +15,7 @@ import pygame as pg
 
 from overdrive.__main__ import window
 from overdrive.console import Console
+from overdrive.drive import Drive
 from overdrive.inputs import Inputs, trigger
 from overdrive.session import Recorder, summarize
 from overdrive.display import Display, SIZE, font
@@ -27,6 +29,25 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trigger(-1), 0)
         self.assertEqual(trigger(32767), 1)
         self.assertAlmostEqual(trigger(16384), .5, places=3)
+
+    def test_keyboard_boost_only_in_practice_and_focus_loss_stops_it(self):
+        for pads_only in (True, False):
+            c = Console(True, pads_only=pads_only)
+            confirm_map(c)
+            p = c.attach("DualShock 4") if pads_only else c.focus
+            p.drive = d = Drive(c.cars[0], c.stop_all)
+            d.ready = True
+            p.sample(0, 0, monotonic())
+            c.choose(p)
+            p.sample(1, 0, monotonic())
+            inputs = Inputs(c)
+            try:
+                inputs.event(pg.event.Event(pg.KEYDOWN, key=pg.K_b))
+                self.assertEqual(d.target, 650 if pads_only else 800)
+                inputs.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+                self.assertEqual((d.target, d.turbo_until, d.armed), (0, 0, False))
+            finally:
+                inputs.close()
 
     async def test_window_connects_disarmed_then_quits_cleanly(self):
         c = Console(True)
@@ -298,12 +319,21 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             stats = list(c.check.drivers.values())
             await wait_for(lambda: all(s.joint_reports and s.telemetry.measured for s in stats))
             self.assertEqual([client.target for client in clients], [120, 200, 340, 500])
+            press(3, pg.CONTROLLER_BUTTON_X)
+            await wait_for(lambda: clients[3].target == 800)
+            self.assertEqual([client.target for client in clients], [120, 200, 340, 800])
+            self.assertEqual([s.boosts for s in stats], [0, 0, 0, 1])
             press(1, pg.CONTROLLER_BUTTON_DPAD_RIGHT)
             await wait_for(lambda: clients[1].lane == 2)
             self.assertEqual([client.lane for client in clients], [1, 2, 1, 1])
             for i in (0, 2, 3):
                 press(i, pg.CONTROLLER_BUTTON_DPAD_RIGHT)
             await wait_for(lambda: all(s.lane_matches == 1 for s in stats))
+            self.assertEqual(clients[3].target, 800)
+            axis(3, pg.CONTROLLER_AXIS_TRIGGERRIGHT, 0)
+            await wait_for(lambda: clients[3].target == 0)
+            axis(3, pg.CONTROLLER_AXIS_TRIGGERRIGHT, 1)
+            await wait_for(lambda: clients[3].target == 500)
             for _ in range(2):
                 for i in (2, 0, 1, 3):
                     axis(i, pg.CONTROLLER_AXIS_TRIGGERLEFT, 1)
@@ -318,6 +348,8 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
                 press(i, pg.CONTROLLER_BUTTON_DPAD_LEFT)
             await wait_for(lambda: all(s.lane_matches == 2 for s in stats))
             self.assertEqual([client.lane for client in clients], [1, 1, 1, 1])
+            press(0, pg.CONTROLLER_BUTTON_X)
+            await wait_for(lambda: clients[0].target == 200)
             unplug_last()
             self.assertEqual(len(controls.pads), 3)
             self.assertFalse(c.players[3].pad)
@@ -325,6 +357,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             pump()  # Slot four is still waiting for disconnect to finish.
             await wait_for(lambda: all(client.target == 0 for client in clients))
             self.assertTrue(all(not d.armed for d in drives))
+            self.assertFalse(any(d.turbo_until for d in drives))
             await wait_for(lambda: c.players[3].pad)
             self.assertIsNone(c.players[3].drive)
             self.assertEqual(len(controls.pads), 4)

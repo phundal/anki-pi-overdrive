@@ -152,7 +152,8 @@ async def window(console=None, fullscreen=False, display=0, *, options=None):
                 current = Console(menu.demo, trace, pads_only=menu.pads_only, race=menu.mode == "race",
                                   laps=menu.cal_laps if calibrate else menu.laps,
                                   calibrate=calibrate, speed=menu.speed, quick=menu.quick,
-                                  storage=Path(".trackside"), speed_limit=menu.speed_limit)
+                                  storage=Path(".trackside"), speed_limit=menu.speed_limit,
+                                  turbo_seconds=menu.turbo_seconds)
                 status = await drive(current)
             if trace.failed:
                 menu.warning = "Recording was interrupted. Treat the saved data as incomplete."

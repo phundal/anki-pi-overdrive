@@ -10,7 +10,7 @@ from time import monotonic
 
 from . import discovery, simulator
 from .calibration import Calibration
-from .drive import CONNECT_TIMEOUT, Drive
+from .drive import CONNECT_TIMEOUT, DEFAULT_TURBO_SECONDS, Drive
 from .protocol import DEFAULT_LIMIT
 from .race import Race
 from .saved_track import TrackStore, encode
@@ -37,14 +37,17 @@ class Player:
 
 class Console:
     def __init__(self, demo=False, trace=None, *, pads_only=False, race=False, laps=5,
-                 calibrate=False, speed=300, quick=False, storage=None, speed_limit=DEFAULT_LIMIT):
+                 calibrate=False, speed=300, quick=False, storage=None, speed_limit=DEFAULT_LIMIT,
+                 turbo_seconds=DEFAULT_TURBO_SECONDS):
         self.demo = demo
         self.calibrate = calibrate
         self.keyboard = demo and not pads_only and not calibrate
         self.trace = trace
         self.speed_limit = speed_limit
+        self.turbo_seconds = turbo_seconds
         if trace and not calibrate:
             trace("", "speed_limit", str(speed_limit))
+            trace("", "turbo_seconds", str(turbo_seconds))
         self.players = [Player(n) for n in range(1, 5)]
         self.focus = self.players[0]
         self.cars = []
@@ -296,7 +299,7 @@ class Console:
             # setup watchdog fires. Bleak's default is longer than that limit.
             factory = partial(BleakClient, timeout=CONNECT_TIMEOUT)
         drive = Drive(vehicle, self.stop_all, self.trace if self.race else self.drive_event,
-                      speed_limit=self.speed_limit)
+                      speed_limit=self.speed_limit, turbo_seconds=self.turbo_seconds)
         drive.on_position = lambda t: self.mapper.position(player, t)
         drive.on_transition = lambda t: self.mapper.transition(player, t)
         drive.on_position_timeout = self.mapper.navigation_error
@@ -309,6 +312,8 @@ class Console:
     def command(self, p, action):
         self.focus = p
         drive = p.drive
+        if action == "square":
+            action = "map" if self.track_step or (self.mapper.phase == "Lobby" and self.stopped) else "turbo"
         self.drive_event(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
         if action == "stop":
             self.stop_all()
@@ -322,6 +327,11 @@ class Console:
             self.start_check()
         elif action == "map":
             self.request_map(p)
+        elif action == "turbo":
+            if drive and not self.track_step and not self.calibrate and (not self.race or self.race.phase == "Racing"):
+                error = drive.start_turbo()
+                if error:
+                    self.tell(error, True)
         elif action == "track":
             self.review_track()
         elif action == "back" and self.mapper.phase == "Scan setup":

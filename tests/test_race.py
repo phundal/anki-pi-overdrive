@@ -118,7 +118,9 @@ class RaceTests(unittest.TestCase):
         for p in (self.p1, p2):
             self.assertEqual(p.drive.target, 300)
             p.sample(1, 0, monotonic())
+            self.c.command(p, "square")
             self.assertEqual(p.drive.target, 300)
+            self.assertFalse(p.drive.turbo_until)
             self.c.command(p, "right")
             self.assertEqual(p.drive.request, 0)
         self.send(self.p1, LOOP[:-1])
@@ -143,6 +145,8 @@ class RaceTests(unittest.TestCase):
         self.c.poll()
         self.assertEqual(self.r.phase, "Countdown")
         self.assertFalse(any(p.drive.armed for p in (self.p1, p2)))
+        self.c.command(p2, "square")
+        self.assertFalse(p2.drive.turbo_until)
         self.r.since -= 3.1
         for p in (self.p1, p2):
             p.drive.telemetry.last_motion -= 3.1
@@ -151,11 +155,14 @@ class RaceTests(unittest.TestCase):
         self.assertTrue(all(p.drive.armed and not p.drive.target for p in (self.p1, p2)))
         self.send(p2, [34, 33], 2)
         self.assertEqual(self.r.entries[2].laps, 0)
-        p2.sample(.6, 0, monotonic())
-        self.assertGreater(p2.drive.target, 0)
+        p2.sample(1, 0, monotonic())
+        self.assertEqual(p2.drive.target, 650)
+        self.c.command(p2, "square")
+        self.assertEqual(p2.drive.target, 800)
         self.send(p2, LOOP, 2)
         self.assertEqual(self.r.winner, 2)
         self.assertTrue(all(not p.drive.armed for p in (self.p1, p2)))
+        self.assertFalse(p2.drive.turbo_until)
         self.press(self.p1)
         self.assertEqual(self.r.phase, "Lobby")
         self.assertFalse(self.r.entries)

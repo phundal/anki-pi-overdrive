@@ -11,6 +11,8 @@ from .discovery import Vehicle
 
 LOG = logging.getLogger("overdrive")
 DEAD_ZONE = 0.07
+TURBO_DURATIONS = (0, 1, 2, 3, 4, 5)
+DEFAULT_TURBO_SECONDS = 2
 INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
 ACQUIRE_TIMEOUT = 0.6
@@ -23,10 +25,15 @@ SETUP_TIMEOUT = 12.0
 
 
 class Drive:
-    def __init__(self, vehicle: Vehicle, fault, trace=None, *, speed_limit=wire.DEFAULT_LIMIT):
+    def __init__(self, vehicle: Vehicle, fault, trace=None, *, speed_limit=wire.DEFAULT_LIMIT,
+                 turbo_seconds=DEFAULT_TURBO_SECONDS):
         if speed_limit not in wire.SPEED_LIMITS:
             raise ValueError("Unknown driving speed limit.")
+        if turbo_seconds not in TURBO_DURATIONS:
+            raise ValueError("Unknown turbo duration.")
         self.speed_limit = speed_limit
+        self.turbo_seconds = turbo_seconds
+        self.turbo_until = 0.0
         self.vehicle = vehicle
         self.telemetry = wire.Telemetry(charging=vehicle.charging)
         self.fault = fault
@@ -224,8 +231,40 @@ class Drive:
             if brake > DEAD_ZONE:
                 self.fault("Automatic drive stopped by brake. Check all vehicles.")
             return
-        demand = max(0.0, min(1.0, (throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
-        target = 0 if brake > DEAD_ZONE else 10 * round(self.speed_limit * demand / 10)
+        self._manual_target(now)
+
+    @property
+    def effective_limit(self):
+        return wire.MAX_SPEED if self.turbo_until else self.speed_limit
+
+    def start_turbo(self) -> str:
+        now = monotonic()
+        if (not self.armed or self.automatic or self.lost or self.closing or not self.ready
+                or self.need_stop or self.telemetry.charging or now - self.last_input > INPUT_TIMEOUT
+                or self.recovering or self.acquire_deadline is not None or self.turbo_until):
+            return ""
+        if not self.turbo_seconds:
+            return "Turbo is off. Set its duration on Home."
+        if self.speed_limit == wire.MAX_SPEED:
+            return f"Already set to {wire.MAX_SPEED} mm/s at full throttle."
+        if not self.target or self.brake > DEAD_ZONE or self.throttle <= DEAD_ZONE:
+            return "Hold the accelerator and tap turbo while driving."
+        self.turbo_until = now + self.turbo_seconds
+        self._report("turbo", "start")
+        self._manual_target(now)
+        return ""
+
+    def _end_turbo(self, reason):
+        if self.turbo_until:
+            self.turbo_until = 0.0
+            self._report("turbo", reason)
+
+    def _manual_target(self, now):
+        # Recompute from the current triggers without refreshing the input watchdog.
+        if self.turbo_until and now >= self.turbo_until:
+            self._end_turbo("expired")
+        demand = max(0.0, min(1.0, (self.throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
+        target = 0 if self.brake > DEAD_ZONE else 10 * round(self.effective_limit * demand / 10)
         self._target(target, now)
 
     def _target(self, target, now):
@@ -234,7 +273,10 @@ class Drive:
             self.first_fix_grace = 0.0
             self.progress_fix = None
         if not self.automatic and (self.acquire_deadline is not None or self.recovering):
+            self._end_turbo("track recovery")
             target = min(target, CRAWL_SPEED)
+        if not target:
+            self._end_turbo("brake" if self.brake > DEAD_ZONE else "throttle released")
         if target != self.target:
             self.target = target
             if not target:
@@ -267,6 +309,7 @@ class Drive:
         # Zero holds the car while Quick Lineup waits for a fresh stripe report.
         if not self.armed or not 0 <= speed <= 300:
             raise ValueError("Formation needs an armed vehicle and a low speed.")
+        self._end_turbo("automatic")
         self.automatic = True
         self.label = "Moving to grid" if speed else "Checking position"
         self._target(speed, monotonic())
@@ -285,6 +328,7 @@ class Drive:
         return ""
 
     def stop(self):
+        self._end_turbo("stopped")
         if self.armed:
             self._report("armed", "no")
         self.armed = False
@@ -325,6 +369,7 @@ class Drive:
 
     async def _drive(self):
         sent, last_send, last_ping, last_battery = wire.STOP, 0.0, 0.0, monotonic()
+        sent_turbo = False
         while not self.closing:
             self.changed.clear()
             now = monotonic()
@@ -340,13 +385,18 @@ class Drive:
                 await self._send(wire.STOP)
                 self.need_stop = False
                 sent = wire.STOP
+                sent_turbo = False
             if self.armed and not self.closing:
+                # Drop the boost even if the next controller frame is late.
+                if self.turbo_until and now >= self.turbo_until:
+                    self._manual_target(now)
                 # Preserve the original 2/3 second ramp to full R2 at every limit.
-                acceleration = wire.AUTO_ACCEL if self.automatic else self.speed_limit * 3 // 2
+                acceleration = wire.AUTO_ACCEL if self.automatic else self.effective_limit * 3 // 2
                 cmd = wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration)
-                if cmd != sent and (not self.target or now - last_send >= 0.045):
+                turbo = bool(self.turbo_until)
+                if cmd != sent and (not self.target or (sent_turbo and not turbo) or now - last_send >= 0.045):
                     await self._send(cmd)
-                    sent, last_send = cmd, now
+                    sent, last_send, sent_turbo = cmd, now, turbo
                 if self.request and self.armed:
                     await self._steer(now)
             if self.need_stop or self.closing:
@@ -360,7 +410,8 @@ class Drive:
                 await self._send(wire.PING)
                 last_ping = now
             try:
-                await asyncio.wait_for(self.changed.wait(), 0.025)
+                delay = min(0.025, self.turbo_until - monotonic()) if self.turbo_until else 0.025
+                await asyncio.wait_for(self.changed.wait(), delay)
             except TimeoutError:
                 pass
 

@@ -5,8 +5,9 @@ from .calibration import DEFAULT_LAPS, DEFAULT_SPEED
 from .calibration_view import control
 from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
                       box, text, tag, emblem, prompt, vehicle_icon)
+from .drive import DEFAULT_TURBO_SECONDS, TURBO_DURATIONS
 from .inputs import ACTIONS, KEYS
-from .protocol import DEFAULT_LIMIT, SPEED_LIMITS
+from .protocol import DEFAULT_LIMIT, MAX_SPEED, SPEED_LIMITS
 from .reports import Reports
 
 MODES = {
@@ -50,6 +51,7 @@ class Menu:
         self.laps = self.cal_laps = DEFAULT_LAPS
         self.speed = DEFAULT_SPEED
         self.speed_limit = DEFAULT_LIMIT
+        self.turbo_seconds = DEFAULT_TURBO_SECONDS
         self.focus = "modes"
         self.reports = None
         self.warning = ""
@@ -62,7 +64,7 @@ class Menu:
         if self.mode in ("race", "drive"):
             if self.demo:
                 fields.append("pads")
-            fields.append("limit")
+            fields.extend(("limit", "turbo"))
         return fields + ["open"]
 
     def event(self, event, view, viewport):
@@ -98,6 +100,8 @@ class Menu:
                 self.mode, self.focus = value, "modes"
             elif field == "limit":
                 self.speed_limit, self.focus = value, field
+            elif field == "turbo":
+                self.turbo_seconds, self.focus = value, field
             else:
                 self.focus = field
                 self.adjust(value)
@@ -133,6 +137,10 @@ class Menu:
             index = SPEED_LIMITS.index(self.speed_limit) + direction
             if 0 <= index < len(SPEED_LIMITS):
                 self.speed_limit = SPEED_LIMITS[index]
+        elif self.focus == "turbo":
+            index = TURBO_DURATIONS.index(self.turbo_seconds) + direction
+            if 0 <= index < len(TURBO_DURATIONS):
+                self.turbo_seconds = TURBO_DURATIONS[index]
 
     def draw(self, view, pads):
         s = view.canvas
@@ -185,7 +193,9 @@ class Menu:
         fields = self.fields
         start, pitch, height = 276, 80, 48
         if self.mode == "race":
-            start, pitch, height = (253, 57, 44) if self.demo else (258, 68, 48)
+            start, pitch, height = (253, 51, 39) if self.demo else (258, 57, 44)
+        elif self.mode == "drive" and self.demo:
+            start, pitch, height = 266, 63, 48
 
         def row(field, name, choices=None, selected=False):
             y = start + pitch * (fields.index(field) - 1)
@@ -196,7 +206,9 @@ class Menu:
                 step = 408 // len(choices)
                 for i, title in enumerate(choices):
                     color = AMBER if field == "source" and i else MINT
-                    value = title if field == "limit" else (1 if i else -1)
+                    value = title if field in ("limit", "turbo") else (1 if i else -1)
+                    if field == "turbo":
+                        title = f"{title} s" if title else "Off"
                     control(view, str(title), 812+i*step, y, step-10, (field, value),
                             color if i == selected else SUB, BG if i == selected else TEXT, height=height)
             else:
@@ -213,6 +225,7 @@ class Menu:
             row("pads", "Controls", ("Keyboard P1", "Controllers only"), self.pads_only)
         if "limit" in fields:
             row("limit", "Top speed (mm/s)", SPEED_LIMITS, SPEED_LIMITS.index(self.speed_limit))
+            row("turbo", "Turbo duration", TURBO_DURATIONS, TURBO_DURATIONS.index(self.turbo_seconds))
         if self.mode == "race":
             lines = ("Each vehicle aims its front bumper at the next stripe." if self.quick else
                      "Everyone drives one unscored lap before lining up.",
@@ -235,9 +248,15 @@ class Menu:
         else:
             lines = ("Connect a PS4 controller for each player.",
                      "Press D or R1 in Free drive to compare drivers.")
+        if "turbo" in fields:
+            if self.speed_limit == MAX_SPEED:
+                lines = (lines[0], f"Full throttle already reaches {MAX_SPEED} mm/s. Turbo has no effect.")
+            elif self.turbo_seconds:
+                key = "B" if self.demo and not self.pads_only else "Square"
+                lines = (lines[0], f"Hold the accelerator and tap {key} for up to {MAX_SPEED} mm/s.")
+        y = (554 if self.demo else 542) if self.mode == "race" else 522
         for i, line in enumerate(lines):
-            y = 535 if self.mode == "race" else 522
-            prompt(s, line, 606, y+i*29, 18, MUTED, limit=606)
+            prompt(s, line, 606, y+i*26, 18, MUTED, limit=606)
         if self.focus == "open":
             box(s, 598, 609, 620, 72, TEXT, 11, 2)
         control(view, button, 604, 615, 608, "open", hue, BG, height=60)

@@ -12,7 +12,7 @@ from pathlib import Path
 from statistics import median
 from time import monotonic
 
-from .protocol import LANES, STOP, Telemetry, frames, packet
+from .protocol import LANES, MAX_SPEED, STOP, Telemetry, frames, packet
 
 
 class Recorder:
@@ -64,6 +64,7 @@ class Stats:
     armed: bool = False
     target: int = 0
     brakes: int = 0
+    boosts: int = 0
     pending_lane: int | None = None
     lane_matches: int = 0
     trigger_changes: int = 0
@@ -88,6 +89,8 @@ class Stats:
             self.armed = value == "yes"
         elif event == "triggers":
             self.trigger_changes += 1
+        elif event == "turbo" and value == "start":
+            self.boosts += 1
         elif event == "button" and value.endswith((" left", " right")):
             self.lane_presses += 1
         elif event == "lost":
@@ -217,7 +220,7 @@ def summarize(path):
     checks = []
     current = None
     mode, last, warnings = "unknown", 0.0, []
-    speed_limit = None
+    speed_limit = turbo_seconds = None
     with Path(path).open(newline="", encoding="utf-8") as source:
         rows = csv.DictReader(source)
         if rows.fieldnames != ["seconds", "tag", "event", "value"]:
@@ -229,6 +232,8 @@ def summarize(path):
                 mode = value
             elif event == "speed_limit":
                 speed_limit = int(value)
+            elif event == "turbo_seconds":
+                turbo_seconds = int(value)
             elif event == "check_start":
                 if current and current.end is None:
                     current.finish(last, "Incomplete recording")
@@ -254,6 +259,8 @@ def summarize(path):
     lines = [f"Trackside / {mode} / {last:.1f} seconds / {count} vehicle{'s' if count != 1 else ''}"]
     if speed_limit:
         lines.append(f"Full throttle target {speed_limit} mm/s")
+        if turbo_seconds and speed_limit < MAX_SPEED:
+            lines.append(f"Turbo target up to {MAX_SPEED} mm/s for {turbo_seconds}s")
     if checks:
         lines.extend(check.summary(i) for i, check in enumerate(checks, 1))
         lines.append("Reporting counts drivers with a position reading while everyone had a positive speed command.")
@@ -267,6 +274,8 @@ def summarize(path):
             f"  {t.reports} position reports, peak {s.peak} mm/s, longest gap under throttle {s.max_gap:.2f}s",
             f"  {s.speeds} speed writes, {s.stops} zero-speed writes, {s.lanes} lane writes, {s.losses} link losses",
         ]
+        if s.boosts:
+            lines.append(f"  {s.boosts} turbo activation{'s' if s.boosts != 1 else ''}")
         if s.limit_readings:
             count = len(s.limit_readings)
             lines.append(f"  At {speed_limit} mm/s target, median reported speed {median(s.limit_readings):g} mm/s"
