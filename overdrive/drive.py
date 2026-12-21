@@ -13,6 +13,7 @@ LOG = logging.getLogger("overdrive")
 DEAD_ZONE = 0.07
 INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
+ACQUIRE_TIMEOUT = 0.6
 LANE_AGE = 0.8
 
 
@@ -39,6 +40,7 @@ class Drive:
         self.on_position = None
         self.on_transition = None
         self.automatic = False
+        self.acquire_deadline = None
 
     def _report(self, kind, value):
         if self.trace:
@@ -52,17 +54,38 @@ class Drive:
         for op, body in wire.frames(data):
             t = self.telemetry
             previous = t.reports
+            was_on_track = t.on_track
             t.feed(wire.packet(op, body), now)
             if t.firmware is not None:
                 self._version.set()
+            if self._acquisition_expired(now):
+                continue
+            if t.on_track:
+                self.acquire_deadline = None
             if self.armed and t.charging:
                 self.fault(f"{self.vehicle.name} is on the charger")
             elif self.armed and (op == 0x2B or (op == 0x3F and len(body) >= 4)) and not t.on_track:
-                self.fault(f"{self.vehicle.name} lost the track")
+                # Big Bang repeats its parked status while acquiring the
+                # first code. A real transition off the track or an explicit
+                # delocalization must always stop immediately.
+                if (self.automatic and op == 0x3F and was_on_track is False
+                        and self.started and self.started <= now < self.started + ACQUIRE_TIMEOUT
+                        and t.last_position < self.started):
+                    if self.acquire_deadline is None:
+                        self.acquire_deadline = self.started + ACQUIRE_TIMEOUT
+                        self._report("acquiring", "repeated parked status")
+                else:
+                    self.fault(f"{self.vehicle.name} lost the track")
             elif t.reports != previous and self.on_position:
                 self.on_position(t)
             elif op == 0x29 and len(body) >= 2 and self.on_transition:
                 self.on_transition(t)
+
+    def _acquisition_expired(self, now):
+        if self.armed and self.acquire_deadline is not None and now >= self.acquire_deadline:
+            self.fault(f"{self.vehicle.name} did not acquire the track. Check placement.")
+            return True
+        return False
 
     def _disconnect(self, _):
         self.lost = True
@@ -105,6 +128,7 @@ class Drive:
         self._report("ready", str(self.telemetry.firmware))
 
     def sample(self, throttle: float, brake: float, now: float):
+        self._acquisition_expired(now)
         if self.armed and now - self.last_input > INPUT_TIMEOUT:
             self.fault("Input stalled. Check the controller and re-arm.")
         if self.trace and (round(throttle*100), round(brake*100)) != (
@@ -175,6 +199,7 @@ class Drive:
             self._report("armed", "no")
         self.armed = False
         self.automatic = False
+        self.acquire_deadline = None
         self.last_input = 0.0
         self.target = self.request = 0
         if self.ready:
@@ -215,6 +240,7 @@ class Drive:
                 raise ConnectionError("No vehicle response. Rescan to reconnect.")
             if self.armed and now - self.last_input > INPUT_TIMEOUT:
                 self.fault("Input timed out. Release the triggers and re-arm.")
+            self._acquisition_expired(now)
             if self.target and now - max(self.started, self.telemetry.last_position) > POSITION_TIMEOUT:
                 self.fault("No position reports. Check the track and vehicle.")
             if self.need_stop:

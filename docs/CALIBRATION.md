@@ -12,11 +12,17 @@ Double-click **Calibrate.command** for five laps at 300 mm/s. Run these commands
 ```
 
 1. Press **S** to find awake vehicles. Select a vehicle in P1 with Up / Down. Press Return and check its lights. Place it in a single lane on the approach half of the start straight with room to read code 34 before 33.
-2. Press **C** to review the number of cars, lap target and speed. Confirm the track is clear. **Return sends the movement request.** The default solo test learns the layout during the first lap. A clean route must close. An ambiguous scan or inconsistent reading can end the test early. The evidence remains in the log.
+2. Press **C** to review the number of cars, lap target and speed. Confirm the track is clear. **Return sends the movement request.** The first solo run can pick up the stripe from a partial circuit. While the display says **Finding start line**, allow the car to reach the stripe. The partial circuit earns zero laps. The first full lap builds the map. An inconsistent reading can end the test early. The evidence remains in the log.
 3. Tap **1** on each return of P1's nose to the stripe. Use the physical stripe as your reference and skip the initial departure. Try to mark every return. Marks are optional. They cannot steer, stop, advance or correct the detector. They are accepted for two seconds after the final confirmation so you can label the finish.
 4. Wait for the car to stop. Press Return to go back to the lobby. Stage the car again before a repeat. Esc closes the session and exports the analysis. **Space** requests a stop for every vehicle. A vehicle that loses its radio link may keep moving. Verify a physical stop before reaching onto the track.
 
 Each run can request 1–20 laps at 200–300 mm/s. The target uses confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Loss of window focus, stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
+
+### Startup readings
+
+Big Bang can repeat the same parked status during initial motion. When this happens, Trackside requires an on-track status or optical fix within 0.6 seconds of starting. A change from on-track to off-track, a charger indication or an explicit loss of localization still requests an immediate stop.
+
+The first wheel reading can include travel from before a stop. An optical 33 followed by a full straight on the first exit can establish the departure. Later crossings require the normal ordered sections. A short exit alone never earns a lap. If the car stops during acquisition, check the placement and clean the reader and track before a fresh trial.
 
 ## Multiple vehicles
 
@@ -34,6 +40,7 @@ Each hardware session saves a raw `logs/drive-*.csv`. Simulation uses `logs/demo
 
 | File | What to check |
 | --- | --- |
+| `attempts.csv` | One row per armed vehicle per attempt, including failed scans and runs with zero fixes. Shows the start, end, first readings, lap count and stop reason. Setup canceled before arming appears only in the raw log. |
 | `summary.txt` | Per-car firmware, live and replay counts, stop reason, speed, gaps, crossing evidence, matched observations and wheel measurements by route slot. |
 | `laps.csv` | Session-relative crossing time, interval since the previous crossing, confirmation delay and signed observer timing error. A positive value means the key press was later. The first interval is blank. |
 | `sections.csv` | Route slot, expected and observed optical ID, number of fixes, final location, lane, flags, speed, wheel travel in cm and rejected observations. First exits can be partial and are excluded from slot averages. |

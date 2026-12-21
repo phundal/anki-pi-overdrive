@@ -132,7 +132,8 @@ class Calibration(Race):
             if not boundary:
                 if t.lane is None:
                     raise ValueError("Invalid lane reading.")
-                if nav.index is None and not nav.seeking and t.piece not in (w.APPROACH, w.LINE):
+                if (len(self.entries) > 1 and nav.index is None and not nav.seeking
+                        and t.piece not in (w.APPROACH, w.LINE)):
                     raise ValueError("Begin the test on the start straight.")
                 if e.lane is None:
                     e.lane = t.lane
@@ -226,6 +227,8 @@ class Calibration(Race):
                     "Stage in separate lanes at stripe. Clear track. Enter starts motion.")
         if self.phase == "Sampling":
             remaining = max(0, MAX_SECONDS - int(monotonic() - self.since))
+            if any(e.course.index is None for e in self.entries.values()):
+                return "Finding start line. Skip this first crossing. Space stops all vehicles."
             return f"Press 1–4 when that car crosses the stripe. Space stops all. Time limit in {remaining}s."
         if self.phase == "Complete":
             return "Stop requested. Verify all cars are stationary. Enter returns to setup. Esc saves analysis."

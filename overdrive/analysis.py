@@ -24,6 +24,8 @@ class Trial:
     samples: list[dict] = field(default_factory=list)
     live: int = 0
     outcome: str = ""
+    end: float | None = None
+    first_piece: int | None = None
     layout: str = ""
     last_fix: float | None = None
     gap: float = 0
@@ -32,6 +34,8 @@ class Trial:
     current: dict = field(default_factory=dict)
 
     def position(self, t, now):
+        if not self.fixes:
+            self.first_piece = t.piece
         self.fixes += 1
         if self.last_fix is not None:
             self.gap = max(self.gap, now - self.last_fix)
@@ -72,9 +76,23 @@ class Trial:
                 used.add(j)
         return pairs, [m for j, m in enumerate(self.marks) if j not in used]
 
+    def attempt(self):
+        first = self.samples[0] if self.samples else {}
+        return dict(start_s=round(self.start, 4),
+                    end_s=round(self.end, 4) if self.end is not None else None,
+                    fixes=self.fixes, first_piece=self.first_piece,
+                    boundaries=sum("geometry" in sample for sample in self.samples),
+                    first_left_cm=first.get("left_cm"), first_right_cm=first.get("right_cm"),
+                    live_laps=self.live, replay_laps=len(self.passes), marks=len(self.marks),
+                    result=self.outcome or ("disarmed" if self.end is not None else "no end event"))
+
     def summary(self, number):
-        lines = [f"Trial {number} · {self.name} · requested {self.target} laps at {self.speed} mm/s",
-                 f"  Live {self.live} · replay {len(self.passes)} · {self.outcome or 'no end event'}"]
+        a = self.attempt()
+        plan = f"requested {self.target} laps at {self.speed} mm/s" if self.target else "track scan"
+        lines = [f"Trial {number} · {self.name} · {plan} · started {self.start:.3f}s",
+                 f"  {a['fixes']} fixes · {a['boundaries']} boundaries · {a['result']}"]
+        if self.target:
+            lines.append(f"  Live {self.live} · replay {len(self.passes)}")
         if self.layout:
             lines.append(f"  Route {self.layout}")
         if self.speeds:
@@ -94,7 +112,7 @@ class Trial:
                 lines.append("  Inspect marks at " + ", ".join(f"{t:.3f}s" for t in extra))
             if len(pairs) != len(self.passes):
                 lines.append("  Check detections without marks against your observation notes.")
-        else:
+        elif self.target:
             lines.append("  No observer marks. Detection accuracy is unverified.")
         return lines
 
@@ -139,17 +157,22 @@ def write_analysis(directory, sessions, report):
     directory.mkdir(parents=True, exist_ok=False)
     common = "tag name run phase target_laps target_mm_s".split()
     with (directory/"sections.csv").open("x", newline="", encoding="utf-8") as sf, \
-         (directory/"laps.csv").open("x", newline="", encoding="utf-8") as lf:
+         (directory/"laps.csv").open("x", newline="", encoding="utf-8") as lf, \
+         (directory/"attempts.csv").open("x", newline="", encoding="utf-8") as af:
+        attempts = csv.DictWriter(af, common + ("start_s end_s fixes first_piece boundaries "
+                                  "first_left_cm first_right_cm live_laps replay_laps marks result").split())
         sections = csv.DictWriter(sf, common + ("at_s slot expected piece geometry fixes lane "
                                   "location flags speed_mm_s left_cm right_cm first_exit error").split())
         laps = csv.DictWriter(lf, common + ("lap line_s interval_s evidence confirmation_ms "
                               "missed_sections observer_s observer_minus_line_ms match").split())
+        attempts.writeheader()
         sections.writeheader()
         laps.writeheader()
         for tag, session in sessions.items():
             for number, trial in enumerate(session.trials, 1):
                 info = dict(tag=tag, name=trial.name, run=number, phase=trial.phase,
                             target_laps=trial.target or "", target_mm_s=trial.speed or "")
+                attempts.writerow(info | trial.attempt())
                 sections.writerows(info | sample for sample in trial.samples)
                 laps.writerows(info | row for row in trial.lap_rows())
     (directory/"summary.txt").write_text(report+"\n", encoding="utf-8")

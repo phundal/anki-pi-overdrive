@@ -86,6 +86,10 @@ class Console:
         return next((p for p in self.players if p.drive and p.drive.vehicle.key == vehicle.key), None)
 
     def stop_all(self, reason=None):
+        if self.trace and self.race and self.race.phase == "Scanning":
+            scout = self.players[self.race.scout - 1]
+            if scout.drive:
+                self.trace(scout.drive.vehicle.tag, "trial_end", reason or "Scan stopped by operator.")
         if self.calibrate:
             reason = reason or "Test stopped. Check all vehicles before starting again."
             self.race.cancel(reason)

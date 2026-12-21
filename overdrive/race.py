@@ -271,6 +271,8 @@ class Race:
         if self.phase == "Scan setup" and self.scout == p.number:
             return "Confirm scan"
         if self.phase == "Scanning" and self.scout == p.number:
+            if entry.course.index is None:
+                return "Finding start line"
             return f"{len(entry.course.scan)} sections read"
         if self.phase == "Lobby":
             if not self.track:

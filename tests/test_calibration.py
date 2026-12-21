@@ -87,6 +87,103 @@ class CalibrationTests(unittest.TestCase):
         self.assertFalse(self.p.drive.armed)
         self.assertEqual(self.p.drive.target, 0)
 
+    def test_first_33_with_full_straight_wheels_does_not_score_departure(self):
+        self.start()
+        self.frame(bytes.fromhex("1027072100000000430107ffff00002c01"))
+        self.frame(bytes.fromhex("1129000000000000ffff00002c014adc3638"))
+        self.assertTrue(self.p.drive.armed)
+        self.assertEqual(self.r.entries[1].laps, 0)
+        for piece in SIX[1:]:
+            self.frame(code(piece) + boundary(piece))
+        self.frame(code(33))
+        self.assertEqual(self.r.track, make_map())
+        self.assertEqual(self.r.entries[1].laps, 1)
+        # Full straight wheel distances remain invalid for a later 33.
+        self.frame(boundary(40))
+        self.assertFalse(self.p.drive.armed)
+        self.assertIn("geometry", self.c.message)
+
+    def test_repeat_parked_status_is_bounded_and_real_loss_is_immediate(self):
+        self.frame(bytes.fromhex("053f00000001"))
+        self.start()
+        self.frame(bytes.fromhex("053f00000000"))
+        self.assertTrue(self.p.drive.armed)
+        self.frame(bytes.fromhex("053f01000000"))
+        self.assertIsNone(self.p.drive.acquire_deadline)
+        self.frame(bytes.fromhex("053f00000000"))
+        self.assertFalse(self.p.drive.armed)
+        self.assertIn("lost the track", self.c.message)
+
+    def test_parked_status_deadline_never_renews(self):
+        self.frame(bytes.fromhex("053f00000001"))
+        self.start()
+        self.frame(bytes.fromhex("053f00000000"))
+        self.frame(bytes.fromhex("053f00000000"))
+        self.assertTrue(self.p.drive.armed)
+        self.now += .25
+        self.p.sample(0, 0, self.now)
+        self.assertTrue(self.p.drive.need_stop)
+        self.assertIn("did not acquire", self.c.message)
+
+    def test_explicit_track_loss_during_acquisition_stops(self):
+        self.frame(bytes.fromhex("053f00000001"))
+        self.start()
+        self.frame(bytes.fromhex("053f00000000"))
+        self.frame(bytes.fromhex("012b"))
+        self.assertFalse(self.p.drive.armed)
+        self.assertTrue(self.p.drive.need_stop)
+
+    def test_scans_from_unlabeled_wheel_exits_find_the_next_stripe(self):
+        for first, tail in ((bytes.fromhex("1129000000000000ffff00002c016e521918"), SIX[1:]),
+                            (bytes.fromhex("1129000000000000ffff00002c014566272e"), SIX[2:])):
+            with self.subTest(first=first):
+                self.p.drive.need_stop = False
+                self.p.sample(0, 0, self.now)
+                self.c.command(self.p, "map")
+                self.c.command(self.p, "confirm")
+                self.frame(first)
+                for piece in tail:
+                    self.frame(code(piece) + boundary(piece))
+                self.assertEqual(self.r.phase, "Scanning")
+                self.assertFalse(self.r.entries[1].course.scan)
+                self.lap()
+                self.assertEqual(self.r.phase, "Lobby")
+                self.assertEqual(self.r.track, make_map())
+                self.assertTrue(self.p.drive.need_stop)
+
+    def test_mid_track_solo_seeks_before_counting(self):
+        self.start()
+        for piece in SIX[2:]:
+            self.frame(code(piece) + boundary(piece))
+        self.frame(code(33))
+        self.assertEqual(self.r.entries[1].laps, 0)
+        self.assertIsNone(self.r.track)
+        self.lap()
+        self.frame(code(33))
+        self.assertEqual(self.r.entries[1].laps, 1)
+        self.assertEqual(self.r.track, make_map())
+
+    def test_stops_without_readings_are_in_attempt_history(self):
+        self.start()
+        self.c.stop_all("Calibration interrupted")
+        self.p.drive.need_stop = False
+        self.p.sample(0, 0, self.now)
+        self.c.command(self.p, "map")
+        self.c.command(self.p, "confirm")
+        self.frame(boundary(17))
+        self.c.stop_all("Scan cancelled")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sessions = self.log.replay(root / "failed.csv")
+            r, = sessions.values()
+            out = write_analysis(root/"analysis", sessions, r.summary())
+            with (out/"attempts.csv").open() as f:
+                attempts = list(csv.DictReader(f))
+            self.assertEqual([a["phase"] for a in attempts], ["Sampling", "Scanning"])
+            self.assertEqual([a["result"] for a in attempts], ["Calibration interrupted", "Scan cancelled"])
+            self.assertEqual([a["boundaries"] for a in attempts], ["0", "1"])
+            self.assertIn("Trial 2", r.summary())
+
     def test_solo_learns_route_counts_only_confirmed_and_exports(self):
         self.start()
         self.lap()

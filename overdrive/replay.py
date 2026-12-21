@@ -32,6 +32,16 @@ class Replay:
         self.run = None
 
     def receive(self, now, event, value):
+        if event == "map" and self.trials and self.trials[-1].phase == "Scanning":
+            self.trials[-1].outcome = "map accepted"
+            return
+        if event == "warning" and self.trials:
+            # Legacy scans wrote a global warning just after disarming.
+            trial = self.trials[-1]
+            if (trial.phase == "Scanning" and trial.end is not None and not trial.outcome
+                    and 0 <= now - trial.end <= .1):
+                trial.outcome = value
+            return
         if event == "phase":
             self.phase = value
             if self.run and value == "Scanning":
@@ -54,6 +64,8 @@ class Replay:
                 trial.outcome = value
             return
         if event in ("claim", "released", "lost", "armed"):
+            if self.trials and self.trials[-1].end is None and event in ("lost", "released", "armed"):
+                self.trials[-1].end = now
             self.stop()
             if event == "claim":
                 self.name = value
@@ -120,7 +132,7 @@ class Replay:
             lines.append("No complete, verified map from this capture.")
         lines.extend(f"  Review  {msg}" for msg in self.reviews)
         for i, trial in enumerate(self.trials, 1):
-            if trial.target:
+            if trial.target or trial.phase == "Scanning":
                 lines.extend(trial.summary(i))
                 lines.extend(slot_summary(trial))
         return "\n".join(lines)
@@ -150,6 +162,8 @@ def reconstruct(path):
             elif event in ("phase", "warning"):
                 phase = value if event == "phase" else ""
                 for driver in sessions.values():
+                    if event == "warning":
+                        driver.receive(now, event, value)
                     driver.receive(now, "phase", phase)
     for session in sessions.values():
         session.stop()

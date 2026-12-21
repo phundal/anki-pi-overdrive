@@ -33,7 +33,7 @@ The initial filters below reflect a single test oval and vehicle. They require f
 | Ordinary straight | 50–62 | 0–3 |
 | Quarter turn | 29–58 | 5–13 |
 
-A scan anchors at 33 or an observed 34 followed by the short departure. A first partial section may be shorter. Thereafter a scan requires regular tile IDs and matching wheel geometry. One transition advances one slot. Identical neighboring IDs stay distinct, and repeated optical fixes do not advance the slot. Each tile occupies a square cell. Reject overlap, an unsupported code, conflicting geometry or a return that fails to close at the original connector and heading. The display orientation is relative to the stripe.
+A scan anchors at 33 or an observed 34 followed by the short departure. The scanner can discard an initial partial circuit while looking for the stripe. The first exit may be short or include distance from before arming. A full straight (50–62 cm with up to 3 cm wheel difference) is accepted as a departure only at the very first exit with optical 33. Thereafter a scan requires regular tile IDs and matching wheel geometry. One transition advances one slot. Identical neighboring IDs stay distinct, and repeated optical fixes do not advance the slot. Each tile occupies a square cell. Reject overlap, an unsupported code, conflicting geometry or a return that fails to close at the original connector and heading. The display orientation is relative to the stripe.
 
 ### Scoring
 

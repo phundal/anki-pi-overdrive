@@ -118,7 +118,7 @@ def report(path, output=None, image=None):
     best = max((s for s in sessions.values() if s.track), key=lambda s: len(s.passes), default=None)
     if output:
         write_analysis(output, sessions, summary)
-        print(f"Saved summary.txt, laps.csv and sections.csv in {output}")
+        print(f"Saved summary.txt, attempts.csv, laps.csv and sections.csv in {output}")
         if best and not image:
             image = output / "track.png"
     if image:

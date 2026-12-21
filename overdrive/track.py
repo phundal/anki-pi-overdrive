@@ -186,6 +186,10 @@ class Navigator:
             # remaining part of 34. A live 33 disambiguates that departure.
             self.index = 0
         if self.index is None:
+            # A first, unlabeled short exit can be either side of the
+            # stripe. If a normal tile follows, find a fresh line first.
+            if self.approaching == (w.APPROACH, None) and t.piece != w.LINE:
+                self.approaching = None
             if self.approaching and t.piece != w.LINE:
                 raise ValueError("No stripe after the start approach. Check the scan direction.")
             if t.piece == w.LINE:
@@ -246,12 +250,28 @@ class Navigator:
                         self.approaching = (w.APPROACH, None)
                     return None
             if not self.circuit and not self.approaching:
-                raise ValueError("Begin the scan on the start straight just before the stripe.")
+                # Rolling start. The first exit may contain distance
+                # accumulated before parking. Discard this partial loop,
+                # checking later sections until the 34/33 start is found.
+                if self.seeking > 1:
+                    kind = wheel_kind(t.wheels)
+                    if obs:
+                        Section(obs[0], kind, obs[1])
+                    elif kind == "A":
+                        self.approaching = (w.APPROACH, None)
+                elif not t.wheels:
+                    raise ValueError("No initial wheel readings. Check the firmware.")
             if self.seeking > (len(self.circuit.sections) if self.circuit else 64):
                 raise ValueError("No start stripe in one circuit. Place the car at the line.")
             return None
         if self.index == 0 and not self.awaiting and obs and self.last_boundary is None:
-            if not t.wheels or abs(t.wheels[0]-t.wheels[1]) > 3 or not 0 < sum(t.wheels)/2 <= 26:
+            # Firmware 11866 can report the entire start straight (54/56)
+            # on its first exit after a stop. Only the initial optical 33
+            # can establish this departure. Never widen wheel_kind for laps.
+            mean = sum(t.wheels)/2 if t.wheels else 0
+            initial_straight = not self.seeking and 50 <= mean <= 62
+            if (not t.wheels or abs(t.wheels[0]-t.wheels[1]) > 3
+                    or not (0 < mean <= 26 or initial_straight)):
                 raise ValueError("Invalid first start-line boundary.")
             kind = "F"
         else:
