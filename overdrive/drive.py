@@ -328,7 +328,7 @@ class Drive:
                 sent = wire.STOP
             if self.armed and not self.closing:
                 # Preserve the original 2/3 second ramp to full R2 at every limit.
-                acceleration = 750 if self.automatic else self.speed_limit * 3 // 2
+                acceleration = wire.AUTO_ACCEL if self.automatic else self.speed_limit * 3 // 2
                 cmd = wire.speed(self.target, brake=self.brake > DEAD_ZONE, acceleration=acceleration)
                 if cmd != sent and (not self.target or now - last_send >= 0.045):
                     await self._send(cmd)

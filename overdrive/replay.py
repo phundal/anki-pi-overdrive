@@ -37,6 +37,14 @@ class Replay:
         self.recovery_fix = None
 
     def receive(self, now, event, value):
+        if (event == "grid_brake" and self.run and self.run.grid_approach()
+                and self.phase in ("Formation", "Quick lineup")):
+            # A pre-stripe stop never generates a 34 exit. A boundary or
+            # initial 33 hold was already counted by the navigator below.
+            self.grid_stops += 1
+            self.trials[-1].layout = self.track.description
+            self.stop()
+            return
         if event == "recovering" and self.run and self.trials[-1].phase == "Racing":
             self.recovery_fix = self.run.last_fix
             return
@@ -120,6 +128,7 @@ class Replay:
                     trial.layout = self.track.description
                     if self.run.park:
                         self.grid_stops += 1
+                        self.stop()
                     else:
                         self.passes.append(cross)
                         trial.passes.append(cross)

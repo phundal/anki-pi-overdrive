@@ -214,7 +214,7 @@ class Menu:
         if "limit" in fields:
             row("limit", "Top speed (mm/s)", SPEED_LIMITS, SPEED_LIMITS.index(self.speed_limit))
         if self.mode == "race":
-            lines = ("Each vehicle stops at the next stripe." if self.quick else
+            lines = ("Each vehicle aims its front bumper at the next stripe." if self.quick else
                      "Everyone drives one unscored lap before lining up.",
                      "One shared map. Rescan in the lobby if the layout changes.")
         elif self.mode == "reports":

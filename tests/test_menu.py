@@ -15,6 +15,7 @@ import pygame as pg
 from overdrive.__main__ import window
 from overdrive.console import Console
 from overdrive.display import Display, SIZE, font
+from overdrive.drive import Drive
 from overdrive.inputs import Inputs
 from overdrive.menu import Menu
 from overdrive.reports import Reports
@@ -113,6 +114,25 @@ class MenuTests(unittest.TestCase):
             controls.event(pg.event.Event(pg.KEYDOWN, key=pg.K_l))
             self.assertFalse(c.race.quick)
             self.assertEqual(c.race.track, make_map())
+        finally:
+            controls.close()
+
+    def test_bumper_buttons_adjust_only_the_selected_car(self):
+        c = Console(True, race=True, quick=True)
+        c.race.track = make_map()
+        p = c.focus
+        p.drive = Drive(c.cars[0], c.stop_all)
+        p.drive.ready = True
+        controls = Inputs(c)
+        try:
+            self.view.draw(c)
+            button = next(r for r, action in self.view.buttons if action == "earlier")
+            controls.pointer(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=button.center),
+                             self.view, self.view.canvas.get_rect())
+            self.assertEqual(c.race.bumper(p), 50)
+            controls.event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT))
+            self.assertEqual(c.race.bumper(p), 45)
+            self.assertFalse(p.drive.armed or p.drive.target or p.drive.request)
         finally:
             controls.close()
 

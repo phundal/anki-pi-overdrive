@@ -6,8 +6,21 @@ from dataclasses import dataclass
 from time import monotonic
 
 from . import protocol as wire
-from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT, RECOVERY_AFTER
-from .track import Navigator, QuickLineup, wheel_kind
+from .drive import CRAWL_SPEED, DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT, RECOVERY_AFTER
+from .track import (APPROACH_REMAINING_MM, BUMPER_SETTINGS, DEFAULT_BUMPER_MM,
+                    Navigator, QuickLineup, fraction, wheel_kind)
+
+
+def brake_delay(measured, setback, *, simulated=False):
+    """Estimate time to issue STOP after the first mark on approach 34."""
+    # Allow one observed BLE round trip for reports, polling and command
+    # delivery. A vehicle still slowing from 300 covers extra ground.
+    speed = max(CRAWL_SPEED, measured)
+    radio_delay = 0 if simulated else .060
+    extra = (speed - CRAWL_SPEED) ** 2 / (2 * wire.AUTO_ACCEL)
+    braking = CRAWL_SPEED ** 2 / (2 * wire.BRAKE_DECEL)
+    remaining = APPROACH_REMAINING_MM - setback - extra - braking - radio_delay * speed
+    return max(0, remaining / CRAWL_SPEED)
 
 
 @dataclass
@@ -19,6 +32,7 @@ class Entry:
     laps: int = 0
     last_fix: float = 0.0
     recovered: int = 0
+    brake_at: float | None = None
 
 
 class Race:
@@ -33,6 +47,33 @@ class Race:
         self.winner = None
         self.track = None
         self.scout = None
+        self.bumpers = {}
+
+    def bumper(self, p):
+        return self.bumpers.get(p.drive.vehicle.key, DEFAULT_BUMPER_MM)
+
+    def can_adjust_bumper(self, p):
+        if not (self.track and p.drive and p.drive.ready and not p.drive.closing):
+            return False
+        if self.phase == "Lobby":
+            return not self.entries and not any(q.drive and (q.drive.armed or q.drive.need_stop)
+                                               for q in self.drivers)
+        return (self.phase == "Lineup" and p.number in self.entries
+                and not self.entries[p.number].confirmed and self.settled())
+
+    def adjust_bumper(self, p, *, earlier):
+        if not self.can_adjust_bumper(p):
+            return
+        value = self.bumper(p) + (1 if earlier else -1) * BUMPER_SETTINGS.step
+        if value not in BUMPER_SETTINGS:
+            return
+        self.bumpers[p.drive.vehicle.key] = value
+        self.c.tell(f"P{p.number} brake offset set to {value} mm for the next lineup.")
+        if self.c.store:
+            try:
+                self.c.store.save_bumpers(self.bumpers)
+            except OSError:
+                self.c.tell("Bumper setting changed for this session only. Could not save.", True)
 
     @property
     def drivers(self):
@@ -166,6 +207,36 @@ class Race:
         self.navigation_error(f"P{p.number} · {message}")
         return False
 
+    def _park(self, p, entry, reason):
+        if self.c.trace:
+            self.c.trace(p.drive.vehicle.tag, "grid_brake", f"{reason}, setback {self.bumper(p)} mm")
+        p.drive.stop()
+        entry.brake_at = None
+        entry.arrived = True
+        self.c.tell(f"P{p.number} stopping. Wait for the other vehicles.")
+        if all(e.arrived for e in self.entries.values()):
+            self.change("Lineup", "Check the front bumpers once all vehicles stop.")
+
+    def _approach(self, p, entry, t):
+        # Never schedule from the starting partial lap, a wheel estimate,
+        # or a scan. A scan must cross 34 to verify the complete map.
+        if not entry.course.grid_approach():
+            return
+        if self.phase == "Formation":
+            try:
+                entry.course.check_lap_evidence()
+            except ValueError as exc:
+                self.navigation_error(f"P{p.number} · {exc}")
+                return
+        if fraction(t) > .5:
+            # The last mark is already at the stripe. Never try to reverse.
+            self._park(p, entry, "late approach")
+        elif entry.brake_at is None and t.measured:
+            delay = brake_delay(t.measured, self.bumper(p), simulated=self.c.demo)
+            entry.brake_at = t.last_position + delay
+            if self.c.trace:
+                self.c.trace(p.drive.vehicle.tag, "grid_approach", f"{t.measured} mm/s, brake in {delay:.3f}s")
+
     def _update(self, p, t, boundary):
         if not p.drive or p.drive.closing or not p.drive.armed:
             return
@@ -209,30 +280,30 @@ class Race:
             if not boundary:
                 if entry.lane is None:
                     entry.lane = t.lane
-                elif entry.lane != t.lane and self.phase == "Quick lineup":
+                elif entry.lane != t.lane and self.phase in ("Quick lineup", "Formation"):
                     self.c.stop_all(f"P{p.number} changed lanes. Check vehicle placement.")
                     return
                 if any(e is not entry and e.lane == t.lane for e in self.entries.values()):
                     self.c.stop_all("Two vehicles share a lane. Separate them before retrying.")
                     return
             if crossing:
-                p.drive.stop()
                 if self.phase == "Scanning":
+                    p.drive.stop()
                     self.c.learned(nav.circuit, p.drive.vehicle.tag)
                     self.reset()
                     self.change("Lobby", f"Mapped {len(self.track.tiles)} pieces. Set the starting lanes.")
                     return
-                entry.arrived = True
-                self.c.tell(f"P{p.number} reached the line. Wait for the other vehicles.")
-                if all(e.arrived for e in self.entries.values()):
-                    self.change("Lineup", "Stopping all vehicles at the start line.")
+                self._park(p, entry, crossing.evidence)
+                return
             elif self.phase == "Quick lineup":
                 if nav.needs_fix and self.c.trace:
                     self.c.trace(p.drive.vehicle.tag, "acquiring", "wheel exit matched, checking next piece")
                 p.drive.formation_speed(nav.speed)
             elif ((not boundary and t.piece == wire.APPROACH and nav.index is not None)
                   or (nav.expected and nav.expected.kind == "A")):
-                p.drive.formation_speed(180)
+                p.drive.formation_speed(CRAWL_SPEED)
+            if not boundary and self.phase in ("Quick lineup", "Formation"):
+                self._approach(p, entry, t)
         elif crossing:
             entry.laps += 1
             entry.recovered += int(crossing.evidence != "optical")
@@ -252,7 +323,7 @@ class Race:
 
     def settled(self):
         now = monotonic()
-        return all(not p.drive.need_stop and not p.drive.armed and
+        return all(p.drive and not p.drive.need_stop and not p.drive.armed and
                    now - max(self.since, p.drive.telemetry.last_motion) >= 0.8
                    for p in self.drivers)
 
@@ -298,7 +369,7 @@ class Race:
                 self.navigation_error("Lineup timed out. Check the circuit and direction.")
             elif any(p.brake > DEAD_ZONE for p in roster):
                 self.c.stop_all("Lineup stopped by brake.")
-            elif self.phase == "Quick lineup":
+            else:
                 for p in roster:
                     e, d = self.entries[p.number], p.drive
                     if e.arrived:
@@ -306,10 +377,17 @@ class Race:
                     if not d.armed or not d.automatic:
                         self.c.stop_all("Lineup control interrupted. Check all vehicles.")
                         return
-                    if not self.check_quick_position(p, e, now):
-                        return
-                    if not d.target and now - self.since >= .25:
-                        d.formation_speed(e.course.speed)
+                    if self.phase == "Quick lineup":
+                        if not self.check_quick_position(p, e, now):
+                            return
+                        if not d.target and now - self.since >= .25:
+                            d.formation_speed(e.course.speed)
+                    if e.brake_at is not None and now >= e.brake_at:
+                        if (not e.course.grid_approach() or not d.telemetry.on_track
+                                or now - e.last_fix > POSITION_TIMEOUT):
+                            self.navigation_error(f"P{p.number} lost the start approach.")
+                            return
+                        self._park(p, e, "early brake")
             return
         if self.phase not in ("Lineup", "Countdown"):
             return
@@ -404,9 +482,8 @@ class Race:
                 return "Wait until all vehicles have stopped before touching the track."
             misplaced = [f"P{q.number}" for q in self.drivers if not self.line_clear(q)]
             if misplaced:
-                return f"Check all cars have stopped. Align {', '.join(misplaced)} at the stripe in the indicated lane."
-            return (f"Check each car is stopped at the line in its lane. Reposition if needed. "
-                    f"Each player presses {key} to confirm.")
+                return f"Once stopped, align {', '.join(misplaced)} by hand with front bumpers at the near edge of the stripe."
+            return f"Check front bumpers at the near edge of the stripe. Adjust by hand if needed. {key} confirms."
         if self.phase == "Countdown":
             return f"{self.count()}   ·   Hold the line. Keep both triggers released."
         if self.phase == "Finished":

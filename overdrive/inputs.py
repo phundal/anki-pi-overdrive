@@ -212,6 +212,8 @@ class Inputs:
             c.scan()
         elif hit in ("lineup", "map") and c.race and not c.calibrate:
             c.command(c.focus, hit)
+        elif hit in ("earlier", "later") and c.race and not c.calibrate:
+            c.race.adjust_bumper(c.focus, earlier=hit == "earlier")
         elif isinstance(hit, tuple):
             action, value, *rest = hit
             if action == "focus":

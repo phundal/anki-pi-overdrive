@@ -70,17 +70,32 @@ Choose a start method in the Race menu or in the lobby before anyone is ready. U
 
 | Method | Placement and movement |
 | --- | --- |
-| **Quick Lineup** (default) | Place vehicles in separate lanes anywhere on the mapped loop, facing the scan direction. A car reporting the stripe can hold there. The others find their positions, slow on approach and request a stop at the next stripe. |
-| **Formation Lap** | Place every vehicle just before the stripe in its own lane. Everyone completes a full unscored lap before stopping at the stripe. |
+| **Quick Lineup** (default) | Place vehicles in separate lanes on the mapped loop, facing the scan direction. Give each one room to approach the stripe. A vehicle already reporting the stripe holds for a visual check. |
+| **Formation Lap** | Place every vehicle just before the stripe in its own lane. Everyone drives one unscored circuit and brakes on the final approach. |
 
 ![Quick Lineup with one simulated car holding and three approaching the stripe](docs/quick-lineup.png)
 
 1. Connect one vehicle per player. Leave enough room for truck trailers. Check that all lanes are clear. Release both triggers. Each driver presses **Cross** to mark ready. Press again to withdraw while waiting. **The last ready press starts automatic lineup**, including for a single player. Use **Return** in keyboard practice.
 2. Watch the player cards. Repeated track codes can delay a precise location. If Quick Lineup cannot verify the route, Trackside requests a stop, clears readiness and selects Formation Lap. Check the layout, restage at the stripe and ready up again. Changing modes never restarts the motors by itself.
-3. Verify that every vehicle has physically stopped before touching the track. Align each nose at the stripe in its indicated lane by hand if needed. Each driver presses **Cross** to confirm. Conflicting position or lane readings block the countdown. If needed, press **Space**, check placement and retry. The simulator confirms the grid automatically.
+3. Verify that every vehicle has physically stopped before touching the track. Align each front bumper at the near edge of the stripe in its indicated lane by hand if needed. Each driver presses **Cross** to confirm. Conflicting position or lane readings block the countdown. If needed, press **Space**, check placement and retry. The simulator confirms the grid automatically.
 4. Keep both triggers released for **3 – 2 – 1**. Accelerate with **R2** or **Up** at **GO**. The initial departure scores zero. The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Press **Cross** after a win to return to the lobby with the same map.
 
 **Options or Space requests a stop for everyone.** L2 also cancels scanning and automatic lineup. During racing L2 brakes only your own vehicle. A stop request cannot guarantee a physical stop after a radio disconnect. Watch all vehicles and wait for them to stop.
+
+### Fine-tune bumper alignment
+
+Both lineup methods use the first optical mark on the final approach to estimate when to brake. The initial **45 mm** setting targets the reader that far before the 34/33 boundary, allowing for the front of the vehicle. The camera cannot measure the bumper directly. The map shows the intended grid. Always check the physical position.
+
+Select a connected player's card in the race lobby before anyone is ready, or wait for all vehicles to stop in Lineup and adjust before confirming. Each press changes that vehicle's **next** lineup by 5 mm. The setting stays with the vehicle across restarts on this Mac.
+
+| Front bumper position | Control |
+| --- | --- |
+| Over the stripe | **Earlier** or D-pad left increases the offset. |
+| Short of the stripe | **Later** or D-pad right decreases it. |
+
+For example, if the bumper sits about 10 mm over the stripe, try **Earlier** twice. The adjustment range is 10–90 mm. It changes the braking estimate without moving the parked car.
+
+Trackside never backs up to correct a stop. If the first code arrives late, the car may already be over the stripe. A scan also needs to cross the boundary to verify the layout. Once stationary, reposition the scout before a Quick Lineup if needed. At GO the first departure remains unscored.
 
 ![Four simulated drivers on the starting grid](docs/countdown.png)
 

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from . import protocol as wire
 from .discovery import Vehicle
+from .track import APPROACH_REMAINING_MM
 
 
 def fleet():
@@ -69,10 +70,14 @@ class Simulator:
         wheels = ((22,22), (40,48), (40,48), (56,56), (40,48), (40,48), (34,34))
         index = 0
         while self.is_connected:
-            await asyncio.sleep(0.08)
-            change = round(self.acceleration * 0.08)
+            # A normal 80 ms tick covers 14 mm at staging speed, which
+            # would hide a single 5 mm change in the bumper setting.
+            dt = .02 if pieces[index] == wire.APPROACH and (self.velocity or self.target) else .08
+            await asyncio.sleep(dt)
+            previous = self.velocity
+            change = round(self.acceleration * dt)
             self.velocity += min(change, max(-change, self.target - self.velocity))
-            self.position += self.velocity * 0.08
+            self.position += (previous + self.velocity) * dt / 2
             length = sum(wheels[index]) * 5
             if self.position >= length:
                 self.position -= length
@@ -81,8 +86,16 @@ class Simulator:
                 length = sum(wheels[index]) * 5
             piece = pieces[index]
             code = (0, 5, 10, 15)[self.lane]
-            if piece in (33, 34, 40):
-                width = {33: 1, 34: 2, 40: 3}[piece]
+            if piece == wire.APPROACH:
+                # The reader reports an approach code when it reaches the
+                # printed mark, not as soon as the car enters the straight.
+                if self.position < length - APPROACH_REMAINING_MM:
+                    if previous and not self.velocity:
+                        self.notify(None, wire.packet(0x36, bytes(6)))
+                    continue
+                location = code * 2 + int(self.position >= length - 15)
+            elif piece in (33, 40):
+                width = 1 if piece == 33 else 3
                 location = code * width + int(self.position * width / length)
             else:
                 width = 2 if code < 10 else 3

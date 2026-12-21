@@ -70,6 +70,11 @@ class Console:
                 self.tell("Could not read the saved track. Scan the circuit before racing.", True)
             if self.race.track and self.trace:
                 self.trace("", "saved_track", encode(self.race.track, self.store.source))
+            if not calibrate:
+                try:
+                    self.race.bumpers = self.store.load_bumpers()
+                except (ValueError, OSError, RecursionError):
+                    self.tell("Could not read bumper settings. Using the default for each vehicle.", True)
 
     def learned(self, circuit, tag):
         self.race.track = circuit
@@ -239,6 +244,8 @@ class Console:
             self.warning = False
         elif action in ("left", "right") and drive:
             if self.race and self.race.phase != "Racing":
+                if not self.calibrate:
+                    self.race.adjust_bumper(p, earlier=action == "left")
                 return
             error = drive.steer(1 if action == "right" else -1)
             if error:

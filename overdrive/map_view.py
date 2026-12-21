@@ -7,7 +7,7 @@ import pygame as pg
 
 from .display import BG, CARD, SUB, BORDER, TEXT, MUTED, DIM, MINT, AMBER, COLORS
 from .display import box, text, tag, font, emblem, SIZE
-from .track import Circuit
+from .track import BUMPER_SETTINGS, Circuit
 
 
 def centered(s, value, xy, size, color, style="bold"):
@@ -79,7 +79,7 @@ def draw_map(s, rect, tiles, markers=(), grid=False):
         origin = (a,b)
         while any((a-x)**2+(b-y)**2 < (18 if grid else 22)**2 for x,y in placed):
             if grid:
-                a += 21
+                a -= 21
             else:
                 b += 24 if origin[1]<rect.centery else -24
         placed.append((a,b))
@@ -87,6 +87,18 @@ def draw_map(s, rect, tiles, markers=(), grid=False):
         pg.draw.circle(s, BG, (a,b), 10 if grid else 13)
         pg.draw.circle(s, col, (a,b), 9 if grid else 11)
         centered(s, number, (a,b), 13 if grid else 15, BG)
+
+
+def bumper_controls(view, race, p, y):
+    from .calibration_view import control
+    value = race.bumper(p)
+    enabled = race.can_adjust_bumper(p)
+    tag(view.canvas, f"P{p.number}  /  NEXT LINEUP", 1040, y, COLORS[p.number-1])
+    text(view.canvas, f"Brake offset   {value} mm", 1040, y+24, 17, TEXT)
+    control(view, "Earlier", 1038, y+54, 90, "earlier", height=38,
+            enabled=enabled and value > BUMPER_SETTINGS[0])
+    control(view, "Later", 1136, y+54, 90, "later", height=38,
+            enabled=enabled and value < BUMPER_SETTINGS[-1])
 
 
 def race_panel(view, c, now):
@@ -119,7 +131,8 @@ def race_panel(view, c, now):
             if r.phase in ("Lineup","Countdown") or entry.arrived and r.phase in ("Formation", "Quick lineup"):
                 if entry.lane is None:
                     continue
-                xy = course.point(0, 340/560, (entry.lane-1.5)*.118)
+                # Draw the parked marker behind the near edge of the stripe.
+                xy = course.point(0, 340/560-.048-.07, (entry.lane-1.5)*.118)
                 stale = not entry.confirmed and r.phase=="Lineup"
             elif loc:
                 i, f, stale = loc
@@ -142,10 +155,13 @@ def race_panel(view, c, now):
             chosen = name == r.method
             control(view, name, 1038, 205+54*i, 188, None if chosen else "lineup",
                     MINT if chosen else SUB, BG if chosen else TEXT, enabled=chosen or not r.entries)
-        tag(s, "LAYOUT CHANGED?", 1040, 355)
-        control(view, "Rescan track", 1038, 387, 188, "map", enabled=bool(
+        if d:
+            bumper_controls(view, r, p, 323)
+        else:
+            tag(s, "LAYOUT CHANGED?", 1040, 355)
+            text(s, "Use one scout.", 1040, 383, 17, MUTED)
+        control(view, "Rescan track", 1038, 437, 188, "map", enabled=bool(
             d and d.ready and not d.closing and not r.entries))
-        text(s, "Use one scout.", 1040, 448, 17, MUTED)
         return
     tag(s, f"P{p.number}  /  {r.phase.upper()}", 1040, 170, hue)
     text(s, d.vehicle.name if d else "Choose car", 1040, 199, 21, TEXT, "bold", limit=190)
@@ -172,6 +188,9 @@ def race_panel(view, c, now):
         title, detail = len(tiles), "Verified tiles"
     text(s, title, 1038, 239, 77, hue, "big", limit=182)
     text(s, detail, 1040, 321, 18, MUTED)
+    if r.phase == "Lineup" and d and r.settled():
+        bumper_controls(view, r, p, 370)
+        return
     if t:
         speed = t.measured if t.last_speed and now-t.last_speed<1.5 else None
         text(s, "–" if speed is None else speed, 1040, 389, 28, TEXT, "bold")

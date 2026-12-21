@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .track import Circuit, Section
+from .track import BUMPER_SETTINGS, Circuit, Section
 
 
 def encode(circuit, source):
@@ -42,12 +42,30 @@ class TrackStore:
         return decode(data, self.source)
 
     def save(self, circuit):
-        self.path.parent.mkdir(exist_ok=True, parents=True)
-        f = NamedTemporaryFile("w", dir=self.path.parent, encoding="utf-8", delete=False)
+        self._write(self.path, encode(circuit, self.source))
+
+    def load_bumpers(self):
+        try:
+            data = self.path.with_name(f"{self.source}-bumpers.json").read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        values = json.loads(data)
+        if not isinstance(values, dict) or any(type(n) is not int or n not in BUMPER_SETTINGS
+                                                for n in values.values()):
+            raise ValueError("Invalid bumper settings.")
+        return values
+
+    def save_bumpers(self, values):
+        self._write(self.path.with_name(f"{self.source}-bumpers.json"), json.dumps(values))
+
+    @staticmethod
+    def _write(path, data):
+        path.parent.mkdir(exist_ok=True, parents=True)
+        f = NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
         temp = Path(f.name)
         try:
             with f:
-                f.write(encode(circuit, self.source) + "\n")
-            temp.replace(self.path)
+                f.write(data + "\n")
+            temp.replace(path)
         finally:
             temp.unlink(missing_ok=True)

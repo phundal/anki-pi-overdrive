@@ -6,6 +6,12 @@ from math import cos, sin, pi, ceil
 
 from . import protocol as w
 
+# On the test oval, the first code on 34 arrives about 0.90 s before
+# the boundary at 180 mm/s. The second arrives only about 0.06 s before it.
+APPROACH_REMAINING_MM = 165
+BUMPER_SETTINGS = range(10, 91, 5)
+DEFAULT_BUMPER_MM = 45
+
 # Conservative windows around the two short sections and regular pieces on
 # the test oval. Reject the gaps between these ranges instead of guessing.
 def wheel_kind(wheels: tuple[int, int] | None, *, expected: Section | None = None,
@@ -174,6 +180,15 @@ class Navigator:
             return self.circuit.sections[self.index]
         return None
 
+    def check_lap_evidence(self):
+        if self.circuit and self.hits < ceil((len(self.circuit.sections)-2) / 2):
+            raise ValueError("Too few optical checks to verify the lap.")
+
+    def grid_approach(self):
+        """Only the final, optically identified approach on a verified map."""
+        return (self.park and self.expected is not None and self.expected.kind == "A"
+                and self.observed == (w.APPROACH, self.expected.reverse))
+
     def _complete(self, now, evidence):
         # The 34 exit is the line. Confirmation can be a section later.
         result = Pass(self.stripe_time, evidence, self.missing, now)
@@ -260,6 +275,12 @@ class Navigator:
             self.approaching = obs if obs and obs[0] == w.APPROACH else None
             if not obs and self.seeking == 1 and t.wheels:
                 left, right = t.wheels
+                if self.staged and self.circuit and abs(left-right) <= 3 and 30 <= (left+right)/2 <= 38:
+                    # After parking just before the stripe, the wheels can
+                    # include the part of 34 travelled before stopping. A
+                    # fresh 33 still has to establish the unscored departure.
+                    self.approaching = (w.APPROACH, None)
+                    return None
                 if abs(left-right) <= 3 and 1 <= (left+right)/2 <= 26:
                     if self.circuit:
                         self.index = 1
@@ -319,8 +340,8 @@ class Navigator:
             self.stripe_time = now
             if self.circuit is None:
                 Circuit(tuple(self.scan))  # geometry must close before accepting the stripe
-            elif self.hits < ceil((len(self.circuit.sections)-2) / 2):
-                raise ValueError("Too few optical checks to verify the lap.")
+            else:
+                self.check_lap_evidence()
             self.index = 0
             self.awaiting = True
             self.approach = bool(obs)

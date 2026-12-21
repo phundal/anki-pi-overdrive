@@ -364,6 +364,14 @@ class Display:
                 controls = ("T  Rescan track     L  Lineup method     Enter  Connect / ready     Backspace  Release"
                             if p.pad == "Keyboard" else
                             "Square  Rescan track     L1  Lineup method     Cross  Connect / ready     Triangle  Cars     Circle  Release")
+                if d and c.race.can_adjust_bumper(p):
+                    controls = ("T  Rescan     L  Lineup method     Left / Right  Brake earlier / later     Enter  Ready     Backspace  Release"
+                                if p.pad == "Keyboard" else
+                                "Square  Rescan     L1  Lineup method     D-pad left / right  Brake earlier / later     Cross  Ready     Circle  Release")
+            elif c.race.phase == "Lineup":
+                controls = ("Left / Right  Brake earlier / later next time     Enter  Confirm     Space  Stop"
+                            if p.pad == "Keyboard" else
+                            "D-pad left / right  Brake earlier / later next time     Cross  Confirm     Options  Stop")
         if c.calibrate:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else
