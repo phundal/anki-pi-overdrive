@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import csv
+import json
 import logging
 import platform
+import struct
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from statistics import median
 from time import monotonic
 
-from .protocol import Telemetry, frames, packet
+from .protocol import LANES, STOP, Telemetry, frames, packet
 
 
 class Recorder:
@@ -59,16 +61,35 @@ class Stats:
     moving_from: float | None = None
     at_limit: bool = False
     limit_readings: list[int] = field(default_factory=list)
+    armed: bool = False
+    target: int = 0
+    brakes: int = 0
+    pending_lane: int | None = None
+    lane_matches: int = 0
+    trigger_changes: int = 0
+    lane_presses: int = 0
+    joint_reports: int = 0
+
+    def gap(self, now):
+        if self.moving_from is None:
+            return self.max_gap
+        return max(self.max_gap, now - self.moving_from)
 
     def track_gap(self, now):
         if self.moving_from is not None:
-            self.max_gap = max(self.max_gap, now - self.moving_from)
+            self.max_gap = self.gap(now)
             self.moving_from = now
 
-    def record(self, when, event, value, speed_limit):
+    def record(self, when, event, value, speed_limit=None):
         if event == "claim":
             self.player = value
             self.at_limit = False
+        elif event == "armed":
+            self.armed = value == "yes"
+        elif event == "triggers":
+            self.trigger_changes += 1
+        elif event == "button" and value.endswith((" left", " right")):
+            self.lane_presses += 1
         elif event == "lost":
             self.at_limit = False
             self.losses += 1
@@ -81,6 +102,9 @@ class Stats:
                 self.telemetry.feed(packet(op, body), when)
                 if self.telemetry.reports != prior:
                     self.track_gap(when)
+                    if self.pending_lane is not None and self.telemetry.lane == self.pending_lane:
+                        self.lane_matches += 1
+                        self.pending_lane = None
                     if self.at_limit:
                         self.limit_readings.append(self.telemetry.measured)
                 self.peak = max(self.peak, self.telemetry.measured or 0)
@@ -88,6 +112,10 @@ class Stats:
             for op, data in frames(bytes.fromhex(value)):
                 if op == 0x24:
                     target = int.from_bytes(data[:2], "little")
+                    # The same STOP packet is also used during setup and disarm.
+                    if self.armed and self.target and data == STOP[2:]:
+                        self.brakes += 1
+                    self.target = target
                     self.at_limit = target == speed_limit
                     if target:
                         self.speeds += 1
@@ -95,14 +123,99 @@ class Stats:
                             self.moving_from = when
                     else:
                         self.stops += 1
+                        self.pending_lane = None
                         self.track_gap(when)
                         self.moving_from = None
                 elif op == 0x25:
                     self.lanes += 1
+                    self.pending_lane = None
+                    if len(data) >= 8:
+                        offset = struct.unpack_from("<f", data, 4)[0]
+                        if offset in LANES:
+                            self.pending_lane = LANES.index(offset)
+
+
+class DriverCheck:
+    """One fixed set of connected drivers, measured from the same events live and on replay."""
+
+    def __init__(self, roster, start):
+        self.start = start
+        self.end = None
+        self.reason = ""
+        self.drivers = {tag: Stats(player=name) for tag, name in roster}
+        if not self.drivers or len(self.drivers) != len(roster):
+            raise ValueError("Choose vehicles with distinct garage tags for the driver check.")
+        self.joint_start = None
+        self.duration = 0.
+        self.awaiting_stop = set()
+        self.stops_written = set()
+
+    def record(self, when, tag, event, value):
+        if self.end is not None:
+            # Stop writes finish asynchronously. Never credit a later reconnect,
+            # new drive, or shutdown retry after the connection has gone away.
+            if tag in self.awaiting_stop:
+                if event in ("claim", "armed", "lost", "released"):
+                    self.awaiting_stop.discard(tag)
+                elif event == "tx" and value == STOP.hex():
+                    self.stops_written.add(tag)
+                    self.awaiting_stop.discard(tag)
+            return
+        if tag not in self.drivers:
+            return
+        driver = self.drivers[tag]
+        before = driver.telemetry.reports
+        driver.record(when, event, value)
+        if self.joint_start is not None:
+            driver.joint_reports += driver.telemetry.reports - before
+            if driver.moving_from is None:
+                self.duration = self.joint_time(when)
+                self.joint_start = None
+        elif event == "tx" and all(s.moving_from is not None for s in self.drivers.values()):
+            self.joint_start = when
+
+    def joint_time(self, now):
+        return self.duration + (now - self.joint_start if self.joint_start is not None else 0.)
+
+    def finish(self, when, reason):
+        self.end, self.reason = when, reason
+        self.duration = self.joint_time(when)
+        self.joint_start = None
+        for tag, driver in self.drivers.items():
+            driver.track_gap(when)
+            driver.moving_from = None
+            if not driver.losses:
+                self.awaiting_stop.add(tag)
+
+    def summary(self, number):
+        drivers = self.drivers.values()
+        count = len(drivers)
+        reporting = sum(s.joint_reports > 0 for s in drivers)
+        gap = max(s.max_gap for s in drivers)
+        gap_text = f"{gap:.2f}s" if any(s.speeds for s in drivers) else "—"
+        return (f"Check {number} · {count} driver{'s' if count != 1 else ''} · all on throttle {self.duration:.1f}s"
+                f" · reporting {reporting}/{count} · worst gap {gap_text} · losses {sum(s.losses for s in drivers)}")
+
+    def details(self, number):
+        def counted(n, unit):
+            return f"{n} {unit}" + ("" if n == 1 else "s")
+
+        yield (f"Check {number} · {self.end-self.start:.1f}s · final stop writes {len(self.stops_written)}"
+               f"/{len(self.drivers)} · {self.reason}")
+        for tag, s in self.drivers.items():
+            yield (f"  {s.player} {tag} · {counted(s.trigger_changes, 'trigger change')}"
+                   f" · {counted(s.speeds, 'speed write')} · {counted(s.brakes, 'brake write')}")
+            yield (f"    {counted(s.lane_presses, 'lane tap')} · {counted(s.lanes, 'lane write')}"
+                   f" · {counted(s.lane_matches, 'target lane')} observed · link losses {s.losses}")
+            gap = f"{s.max_gap:.2f}s" if s.speeds else "—"
+            yield (f"    {counted(s.telemetry.reports, 'position report')} · {s.joint_reports} with all on throttle"
+                   f" · longest gap {gap}" + ("" if tag in self.stops_written else " · no final stop write"))
 
 
 def summarize(path):
     vehicles = {}
+    checks = []
+    current = None
     mode, last, warnings = "unknown", 0.0, []
     speed_limit = None
     with Path(path).open(newline="", encoding="utf-8") as source:
@@ -116,16 +229,32 @@ def summarize(path):
                 mode = value
             elif event == "speed_limit":
                 speed_limit = int(value)
+            elif event == "check_start":
+                if current and current.end is None:
+                    current.finish(last, "Incomplete recording")
+                current = DriverCheck(json.loads(value), last)
+                checks.append(current)
+            elif event == "check_end" and current and current.end is None:
+                current.finish(last, value)
             if event == "warning":
                 warnings.append(f"{last:7.2f}s  {value}")
             elif event in ("acquiring", "recovering", "recovered"):
                 warnings.append(f"{last:7.2f}s  {tag}  {event} · {value}")
             if tag:
                 vehicles.setdefault(tag, Stats()).record(last, event, value, speed_limit)
+                if current:
+                    current.record(last, tag, event, value)
+    if current and current.end is None:
+        current.finish(last, "Incomplete recording")
     count = len(vehicles)
     lines = [f"Trackside / {mode} / {last:.1f} seconds / {count} vehicle{'s' if count != 1 else ''}"]
     if speed_limit:
         lines.append(f"Full throttle target {speed_limit} mm/s")
+    if checks:
+        lines.extend(check.summary(i) for i, check in enumerate(checks, 1))
+        lines.append("Reporting counts drivers with a position reading while everyone had a positive speed command.")
+        for i, check in enumerate(checks, 1):
+            lines.extend(check.details(i))
     for tag, s in vehicles.items():
         s.track_gap(last)
         t = s.telemetry

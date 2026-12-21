@@ -81,7 +81,8 @@ class Reports:
         else:
             box(s, 32, 163, 1216, 550, CARD)
             for i, line in enumerate(self.lines[self.offset:self.offset + self.PAGE]):
-                heading = i + self.offset == 0 or line.startswith("Trial ") or " · " in line and line.startswith("P")
+                heading = (i + self.offset == 0 or line.startswith(("Trial ", "Check "))
+                           or " · " in line and line.startswith("P"))
                 hue = AMBER if "Review " in line else MINT if heading else TEXT
                 prompt(s, line, 56, 183 + i*30, 17, hue, "mono", limit=1168)
             if self.bottom:

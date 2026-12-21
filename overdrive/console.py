@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 from functools import partial
@@ -13,6 +14,7 @@ from .drive import Drive
 from .protocol import DEFAULT_LIMIT
 from .race import Race
 from .saved_track import TrackStore, encode
+from .session import DriverCheck
 
 LOG = logging.getLogger("overdrive")
 
@@ -52,6 +54,8 @@ class Console:
         self.message_time = 0
         self.warning = False
         self.scan_complete = False
+        self.check_view = False
+        self.check = None
         self.race = Race(self, laps, quick=quick) if race else None
         if calibrate:
             self.race = Calibration(self, laps, speed)
@@ -85,8 +89,46 @@ class Console:
     def stopped(self):
         return all(not p.drive or not (p.drive.armed or p.drive.need_stop) for p in self.players)
 
+    @property
+    def checking(self):
+        return self.check is not None and self.check.end is None
+
+    def start_check(self):
+        if self.race or self.track_step or not self.check_view or self.checking:
+            return
+        if not self.stopped:
+            self.tell("Stop all drivers before starting a new check.", True)
+            return
+        roster = []
+        for p in self.players:
+            if p.drive:
+                error = p.drive.arm_error()
+                if error:
+                    self.tell(f"P{p.number} · {error}", True)
+                    return
+                vehicle = p.drive.vehicle
+                source = "keys" if p.pad == "Keyboard" else "pad"
+                roster.append((vehicle.tag, f"P{p.number} {vehicle.name} ({source})"))
+        if not roster:
+            self.tell("Connect a vehicle before starting a driver check.", True)
+            return
+        try:
+            self.check = DriverCheck(roster, monotonic())
+        except ValueError as exc:
+            self.tell(str(exc), True)
+            return
+        if self.trace:
+            self.trace("", "check_start", json.dumps(roster))
+        self.tell("Recording the driver check. Each driver must arm separately.")
+
+    def drive_event(self, tag, event, value):
+        if self.check:
+            self.check.record(monotonic(), tag, event, value)
+        if self.trace:
+            self.trace(tag, event, value)
+
     def review_track(self):
-        if self.mapper.phase == "Lobby" and not self.mapper.entries and self.stopped:
+        if not self.checking and self.mapper.phase == "Lobby" and not self.mapper.entries and self.stopped:
             self.track_step = "review" if self.mapper.track else "scout"
             self.warning = False
 
@@ -101,6 +143,9 @@ class Console:
         self.tell("Track confirmed. Vehicles remain disarmed.")
 
     def request_map(self, p):
+        if self.checking:
+            self.tell("End the driver check with Options or Space before scanning.", True)
+            return
         if not p.drive and self.mapper.phase == "Lobby" and not self.mapper.entries and self.stopped:
             self.track_step = "scout"
             self.tell("Choose one vehicle to scan the track.")
@@ -170,6 +215,10 @@ class Console:
         for player in self.players:
             if player.drive:
                 player.drive.stop()
+        if self.checking:
+            self.check.finish(monotonic(), reason or "Stopped by driver")
+            if self.trace:
+                self.trace("", "check_end", self.check.reason)
         self.tell(reason or "Stopped. Release triggers before re-arming.", True)
 
     def scan(self):
@@ -204,6 +253,9 @@ class Console:
             return
         if self.scanner:
             return
+        if self.checking and not player.drive:
+            self.tell("End the driver check with Options or Space to add drivers.", True)
+            return
         if self.calibrate and self.race.phase in ("Test setup", "Complete"):
             self.race.confirm(player)
             return
@@ -214,6 +266,8 @@ class Console:
                 self.tell("Scan the track or confirm the displayed layout first.", True)
             elif self.race:
                 self.race.confirm(player)
+            elif self.check_view and not self.checking:
+                self.tell("Choose Start check before arming, or return to Free drive.", True)
             elif not player.drive.armed:
                 error = player.drive.arm()
                 self.tell(error or f"Player {player.number} enabled. Use the triggers to drive.", bool(error))
@@ -238,7 +292,8 @@ class Console:
         else:
             from bleak import BleakClient
             factory = BleakClient
-        drive = Drive(vehicle, self.stop_all, self.trace, speed_limit=self.speed_limit)
+        drive = Drive(vehicle, self.stop_all, self.trace if self.race else self.drive_event,
+                      speed_limit=self.speed_limit)
         drive.on_position = lambda t: self.mapper.position(player, t)
         drive.on_transition = lambda t: self.mapper.transition(player, t)
         drive.on_position_timeout = self.mapper.navigation_error
@@ -251,10 +306,17 @@ class Console:
     def command(self, p, action):
         self.focus = p
         drive = p.drive
-        if self.trace:
-            self.trace(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
+        self.drive_event(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
         if action == "stop":
             self.stop_all()
+        elif action == "check_view" and not self.race and not self.track_step:
+            if self.checking:
+                self.tell("End the driver check with Options or Space.", True)
+            else:
+                self.check_view = not self.check_view
+                self.warning = False
+        elif action == "check_start":
+            self.start_check()
         elif action == "map":
             self.request_map(p)
         elif action == "track":
@@ -281,7 +343,9 @@ class Console:
         elif action == "confirm":
             self.choose(p)
         elif action == "release" and drive:
-            if self.race or self.track_step:
+            if self.checking:
+                self.stop_all(f"P{p.number} released the vehicle.")
+            elif self.race or self.track_step:
                 self.stop_all("Vehicle released. Ready up again.")
             drive.close()
             self.tell(f"Releasing {drive.vehicle.name}…")
@@ -311,7 +375,7 @@ class Console:
         self.save_track()
 
     async def shutdown(self):
-        if self.mapper.phase in ("Scanning", "Sampling"):
+        if self.checking or self.mapper.phase in ("Scanning", "Sampling"):
             self.stop_all("Session closed by operator.")
         tasks = []
         if self.scanner:

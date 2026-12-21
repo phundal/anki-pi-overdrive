@@ -50,10 +50,11 @@ With one charged car, select **650** on Home and repeat the Free drive checks. E
 
 ## Four-driver trial after both single-vehicle checks
 
-1. Increase from one driver to two and then four. Scan once, select different vehicles, connect them in turn and confirm each by its lights.
-2. Verify each pad individually before driving together. Test repeated braking, changes in both directions and a simultaneous stop. Repeat with one car and three trucks only after checking trailer clearance. Add one straight to each side if more room is needed.
-3. Check controller removal in the simulator first. On the physical track, start with stationary vehicles. Unplug one assigned pad and check all drivers disarm. Reconnect and verify no automatic movement.
-4. Compare per-vehicle report gaps and link losses with the single-driver tests. If one vehicle drops, swap it and repeat. Record actual behavior even if the log looks clean.
+1. Check the controller count on Home. Connect the wired pads through a powered USB data hub. Choose **Free drive → Real cars**, select **500** and confirm the map. Choose **Driver check** or press **R1**. Wake all test vehicles and scan once with **Triangle** or **S** before connecting the first driver.
+2. Connect one driver, release both triggers and choose **Start check**. Each connected driver presses **Cross** to arm. On an open stretch, check R2, L2 and steering. End with **Options** or **Space**. Verify the vehicle has stopped. Leave it connected, add a second driver and repeat. Then add the last two. Repeat with one car and three trucks only after checking trailer clearance. If you lengthen the oval, rescan the track.
+3. For each group, try the pads separately. Each pad should change only its own row and vehicle. Drive together for the same length of time in each check. Repeat braking and try both lane directions where there is room. Compare the lanes reached with the lane writes. A blocked tap at a track edge may produce no write.
+4. Check controller removal in the simulator first. On the physical track, use stationary vehicles. Unplug one assigned pad and check all drivers disarm. Reconnect and verify no automatic movement. A lost vehicle link also ends the check. Verify the disconnected vehicle has physically stopped before approaching it.
+5. Return Home and open **Reports → Real cars**. Compare each check's time on throttle together, position reports, longest gaps, losses and final stop writes. If one vehicle drops, swap it and repeat. Record actual behavior even if the log looks clean.
 
 | Trial | Vehicle tags / firmware | CSV file | Motion, braking and steering | Stop and reconnect | Issues |
 | --- | --- | --- | --- | --- | --- |

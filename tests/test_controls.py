@@ -3,6 +3,7 @@ import asyncio
 import ctypes
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -14,6 +15,7 @@ import pygame as pg
 from overdrive.__main__ import window
 from overdrive.console import Console
 from overdrive.inputs import Inputs, trigger
+from overdrive.session import Recorder, summarize
 from overdrive.display import Display, SIZE, font
 from tests import confirm_map
 
@@ -210,7 +212,9 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         sdl.SDL_JoystickOpen.restype = ctypes.c_void_p
         pg.display.init()
         pg.display.set_mode((500, 310))
-        c = Console(True, pads_only=True, speed_limit=500)
+        path = Path(self.enterContext(TemporaryDirectory())) / "drivers.csv"
+        trace = self.enterContext(Recorder(path, True))
+        c = Console(True, trace, pads_only=True, speed_limit=500)
         confirm_map(c)
         controls = Inputs(c)
         virtual = []
@@ -246,40 +250,96 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             sdl.SDL_JoystickClose(pointer)
             pump()
 
+        def plug_in():
+            index = sdl.SDL_JoystickAttachVirtual(1, 6, 21, 1)
+            self.assertGreaterEqual(index, 0)
+            pointer = ctypes.c_void_p(sdl.SDL_JoystickOpen(index))
+            self.assertTrue(pointer.value)
+            virtual.append((index, pointer))
+
         try:
             if pg.joystick.get_count():
                 self.skipTest("Disconnect physical controllers for the virtual pad test")
             for _ in range(4):
-                index = sdl.SDL_JoystickAttachVirtual(1, 6, 21, 1)
-                self.assertGreaterEqual(index, 0)
-                pointer = ctypes.c_void_p(sdl.SDL_JoystickOpen(index))
-                self.assertTrue(pointer.value)
-                virtual.append((index, pointer))
+                plug_in()
             await wait_for(lambda: len(controls.pads) == 4)
+            press(0, pg.CONTROLLER_BUTTON_RIGHTSHOULDER)
+            self.assertTrue(c.check_view)
             for i, cursor in enumerate((0, 1, 3, 4)):
                 for _ in range(cursor):
                     press(i, pg.CONTROLLER_BUTTON_DPAD_DOWN)
                 press(i, pg.CONTROLLER_BUTTON_A)
+                if i in (0, 1):
+                    group = c.players[:i+1]
+                    await wait_for(lambda: all(p.drive and p.drive.ready for p in group))
+                    press(0, pg.CONTROLLER_BUTTON_LEFTSHOULDER)
+                    self.assertTrue(c.checking)
+                    self.assertTrue(c.stopped)
+                    for j in range(len(group)):
+                        press(j, pg.CONTROLLER_BUTTON_A)
+                        axis(j, pg.CONTROLLER_AXIS_TRIGGERRIGHT, .45)
+                    await wait_for(lambda: all(s.joint_reports >= 2 for s in c.check.drivers.values()))
+                    press(0, pg.CONTROLLER_BUTTON_START)
+                    for j in range(len(group)):
+                        axis(j, pg.CONTROLLER_AXIS_TRIGGERRIGHT, 0)
+                    await wait_for(lambda: c.stopped)
+                    self.assertFalse(c.checking)
+                    self.assertGreater(c.check.duration, 0)
             await wait_for(lambda: all(p.drive and p.drive.ready for p in c.players))
             drives = [p.drive for p in c.players]
             clients = [d._client for d in drives]
             self.assertEqual([d.vehicle.name for d in drives], ["Dynamo", "X52", "Freewheel", "X52 Ice"])
+            press(0, pg.CONTROLLER_BUTTON_LEFTSHOULDER)
+            self.assertTrue(c.checking)
+            self.assertTrue(all(not d.armed for d in drives))
             for i in range(4):
                 press(i, pg.CONTROLLER_BUTTON_A)
                 axis(i, pg.CONTROLLER_AXIS_TRIGGERRIGHT, (.3, .45, .7, 1)[i])
-            await wait_for(lambda: all(d.telemetry.measured for d in drives))
+            stats = list(c.check.drivers.values())
+            await wait_for(lambda: all(s.joint_reports and s.telemetry.measured for s in stats))
             self.assertEqual([client.target for client in clients], [120, 200, 340, 500])
             press(1, pg.CONTROLLER_BUTTON_DPAD_RIGHT)
             await wait_for(lambda: clients[1].lane == 2)
             self.assertEqual([client.lane for client in clients], [1, 2, 1, 1])
-            axis(2, pg.CONTROLLER_AXIS_TRIGGERLEFT, 1)
-            await wait_for(lambda: clients[2].target == 0)
-            self.assertEqual([client.target for client in clients], [120, 200, 0, 500])
+            for i in (0, 2, 3):
+                press(i, pg.CONTROLLER_BUTTON_DPAD_RIGHT)
+            await wait_for(lambda: all(s.lane_matches == 1 for s in stats))
+            for _ in range(2):
+                for i in (2, 0, 1, 3):
+                    axis(i, pg.CONTROLLER_AXIS_TRIGGERLEFT, 1)
+                    await wait_for(lambda: clients[i].target == 0)
+                    expected = [120, 200, 340, 500]
+                    expected[i] = 0
+                    self.assertEqual([client.target for client in clients], expected)
+                    axis(i, pg.CONTROLLER_AXIS_TRIGGERLEFT, 0)
+                    await wait_for(lambda: clients[i].target > 0)
+            await wait_for(lambda: all(s.telemetry.measured for s in stats))
+            for i in range(4):
+                press(i, pg.CONTROLLER_BUTTON_DPAD_LEFT)
+            await wait_for(lambda: all(s.lane_matches == 2 for s in stats))
+            self.assertEqual([client.lane for client in clients], [1, 1, 1, 1])
             unplug_last()
+            self.assertEqual(len(controls.pads), 3)
+            self.assertFalse(c.players[3].pad)
+            plug_in()
+            pump()  # Slot four is still waiting for disconnect to finish.
             await wait_for(lambda: all(client.target == 0 for client in clients))
             self.assertTrue(all(not d.armed for d in drives))
-            self.assertFalse(c.players[3].pad)
-            self.assertEqual(len(controls.pads), 3)
+            await wait_for(lambda: c.players[3].pad)
+            self.assertIsNone(c.players[3].drive)
+            self.assertEqual(len(controls.pads), 4)
+            self.assertFalse(c.checking)
+            self.assertIn("unplugged", c.check.reason)
+            for s in stats:
+                self.assertEqual((s.brakes, s.lane_presses, s.lanes), (2, 2, 2))
+            report = summarize(path)
+            for check, drivers in enumerate((1, 2, 4), 1):
+                self.assertIn(f"Check {check} · {drivers} driver", report)
+                self.assertIn(f"reporting {drivers}/{drivers}", report)
+            self.assertEqual(report.count("2 brake writes"), 4)
+            self.assertEqual(report.count("2 target lanes observed"), 4)
+            self.assertIn("Player 4 unplugged", report)
+            self.assertIn("final stop writes 4/4", report)
         finally:
             await c.shutdown()
             while virtual:

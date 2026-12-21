@@ -87,13 +87,18 @@ class Inputs:
         if not self.console:
             return
         now = monotonic()
-        for instance, (pad, _, player) in list(self.pads.items()):
+        for instance, (pad, joystick, player) in list(self.pads.items()):
             try:
                 if not pad.attached():
                     self.remove(instance)
                     continue
                 if not player:
-                    continue
+                    # A pad can reconnect while the old vehicle is still
+                    # releasing its slot. Bind only after that slot is free.
+                    player = self.console.attach(pad.name or "Controller")
+                    if not player:
+                        continue
+                    self.pads[instance] = (pad, joystick, player)
                 gas = trigger(pad.get_axis(pg.CONTROLLER_AXIS_TRIGGERRIGHT))
                 brake = trigger(pad.get_axis(pg.CONTROLLER_AXIS_TRIGGERLEFT))
                 player.sample(gas if self.active else 0, brake if self.active else 0, now)
@@ -131,7 +136,12 @@ class Inputs:
             return
         elif event.type == pg.CONTROLLERBUTTONDOWN:
             action = ACTIONS.get(event.button)
-            if not self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER:
+            if not self.console.race and not self.console.track_step:
+                if event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
+                    action = "check_view"
+                elif event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER and self.console.check_view:
+                    action = "check_start"
+            elif not self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER:
                 action = "lineup"
             if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
                 action = "prepare"
@@ -150,6 +160,9 @@ class Inputs:
                 self.console.stop_all()
             elif event.key == pg.K_s:
                 self.console.scan()
+            elif (self.active and not self.console.race and not self.console.track_step
+                  and event.key in (pg.K_d, pg.K_c)):
+                self.console.command(self.console.focus, "check_view" if event.key == pg.K_d else "check_start")
             elif (self.active and event.key == pg.K_RETURN and self.console.track_step == "review"
                   and self.console.mapper.phase == "Lobby"):
                 self.console.accept_track()
@@ -220,7 +233,7 @@ class Inputs:
             c.accept_track()
         elif hit in ("start_run", "start_scan"):
             self.pressed = hit
-        elif hit in ("map", "track", "back", "release", "lineup"):
+        elif hit in ("map", "track", "back", "release", "lineup", "check_view", "check_start"):
             c.command(c.focus, hit)
         elif hit == "connect" and c.mapper.phase == "Lobby" and not c.focus.drive:
             c.command(c.focus, "confirm")

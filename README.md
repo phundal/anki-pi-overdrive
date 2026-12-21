@@ -52,6 +52,22 @@ The acceleration request scales with the selected limit. L2 braking strength sta
 
 After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 
+## Compare one, two and four drivers
+
+Choose **Free drive** and complete the track check. Click **Driver check** in the top bar or press **R1** or **D**. Use **Simulator → Controllers only** for practice with the pads. For real vehicles, start at 500 mm/s.
+
+1. Wake all the vehicles you plan to test. Find them in one scan before connecting anyone. If the track scout is still connected and other vehicles are missing, release it and scan for cars again.
+2. Connect one driver and wait for **Ready**. Release the triggers. Choose **Start check** with the mouse, **L1** or **C**. This begins recording with the motors disarmed.
+3. Each driver presses **Cross** to enable their own vehicle. In keyboard practice P1 uses **Return**. Check each driver separately, then together. Try several stops with L2 and lane changes in each direction when the adjacent lane is clear.
+4. **End & stop all**, **Options** or **Space** ends the check and requests a stop. Verify the vehicles have stopped before handling them. Keep P1 connected. Add a second driver and repeat, then try four. Start a fresh check for each group. The drivers stay connected between checks.
+5. Choose **Home → Reports** and open the matching session type. Compare the checks at the top of the report. [The hardware checklist](docs/FIRST-DRIVE.md#four-driver-trial-after-both-single-vehicle-checks) includes disconnect and reconnect checks.
+
+![One car and three trucks in a simulated driver check](docs/driver-check.png)
+
+**Sent / Read** compares the last speed written with the latest vehicle speed in mm/s. **Brakes** counts L2 stop commands from a positive target. **Lanes** compares requested lanes later seen in an optical reading with completed lane writes. **Fixes** counts position reports. **Max gap** measures the longest wait for a position reading while requesting motion.
+
+**All on throttle** adds the time when every selected vehicle had a positive speed command. **Reporting** counts vehicles that supplied at least one position reading during that time. Check the gaps and losses too. The final stop count shows how many stop commands the Mac wrote. Confirm actual stopping and steering by eye.
+
 ## Collect calibration data
 
 On Home, choose **Calibration**, select **Real cars** or **Simulator** and click **Open calibration**. Complete the [track check](#check-the-track) to reach Run settings. Each session has its own recording.
@@ -155,6 +171,8 @@ Trackside shows the four face buttons as colored symbols in circles. Look for a 
 | Review a track scan, then start movement | Square, then Cross | T, then Return in keyboard practice or Calibration |
 | Select an available vehicle | D-pad up / down | Up / Down in demo |
 | Connect and flash lights | Cross | Return in demo |
+| Open or close Driver check in Free drive | R1 | D |
+| Start recording a driver check while stopped | L1 | C |
 | Enable driving after Ready | Cross with triggers released | Return with arrows released in demo |
 | Accelerate / brake | R2 / L2 | Up / Down in demo |
 | Change one lane | Tap D-pad left / right | Left / Right in demo |
@@ -173,7 +191,7 @@ Click a player card to inspect that driver. Each pad always controls its own veh
 - One connection at a time during setup, then up to four simultaneous control sessions. One pad per vehicle. Unplugging an assigned controller, losing focus, losing a link, a stalled input loop or missing position updates under throttle requests a stop for reachable vehicles.
 - Each driving session creates a timestamped CSV under `logs/`. Hardware logs start with `drive-` and simulations with `demo-`. **Reports** summarizes firmware, voltage, report gaps, speed writes, lane requests and disconnects. A completed write shows what the Mac sent. Confirm the physical response by observation.
 
-**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. Big Bang, Nuke and Guardian logs provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Automated race trials used simulated vehicles. The higher speed settings, physical stopping distance, full race, truck calibration, four concurrent links and 2015 Intel Mac with TV still need hands-on trials.
+**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. Big Bang, Nuke and Guardian logs provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Virtual controllers and simulated vehicles exercised one, two and four drivers, including braking, steering and controller removal. A separate test drops one simulated vehicle link. The higher speed settings, physical stopping distance, full race, truck calibration, four concurrent BLE links and 2015 Intel Mac with TV still need hands-on trials.
 
 ## Terminal options
 

@@ -252,6 +252,10 @@ class Display:
             from .track_view import panel
             panel(self, c, p, now)
             return
+        if c.check_view:
+            from .check_view import panel
+            panel(self, c, now)
+            return
         if c.calibrate and c.race.phase in ("Lobby", "Test setup"):
             from .calibration_view import lobby, review
             if c.race.phase == "Lobby":
@@ -357,7 +361,9 @@ class Display:
             tag(s, f" /  {c.race.phase.upper()}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
                 267, 31, MINT)
         else:
-            tag(s, " /  FREE DRIVE", 267, 31)
+            tag(s, " /  DRIVER CHECK" if c.check_view else " /  FREE DRIVE", 267, 31)
+            if not c.checking:
+                self.button("Free drive" if c.check_view else "Driver check", 477, 21, 148, "check_view", SUB, MINT)
         self.button("Home", 637, 21, 84, "home", SUB, MINT)
         badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
         pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
@@ -376,6 +382,10 @@ class Display:
         if c.track_step:
             from .track_view import instructions
             instructions(self, c, p, warn)
+            return s
+        if c.check_view:
+            from .check_view import instructions
+            instructions(self, c, warn)
             return s
         if c.race and c.race.phase != "Lobby":
             warn = c.warning and monotonic() - c.message_time < 2

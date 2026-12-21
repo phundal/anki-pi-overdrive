@@ -11,7 +11,7 @@ from .reports import Reports
 
 MODES = {
     "race": ("Race", "Map the track, line up and race.", "Open race lobby"),
-    "drive": ("Free drive", "Test steering, speed and brakes.", "Open free drive"),
+    "drive": ("Free drive", "Drive freely or check up to four drivers.", "Open free drive"),
     "calibrate": ("Calibration", "Collect laps at a fixed speed.", "Open calibration"),
     "reports": ("Reports", "Review telemetry and track maps.", "View reports"),
 }
@@ -231,10 +231,10 @@ class Menu:
         elif self.demo:
             lines = ("Connect a controller for each player." if self.pads_only
                      else "Player 1 uses the keyboard. Other players can join with controllers.",
-                     "Trackside will use simulated vehicles without scanning for cars.")
+                     "Press D or R1 in Free drive to compare drivers.")
         else:
             lines = ("Connect a PS4 controller for each player.",
-                     "Scan for vehicles in the lobby with Triangle or S.")
+                     "Press D or R1 in Free drive to compare drivers.")
         for i, line in enumerate(lines):
             y = 535 if self.mode == "race" else 522
             prompt(s, line, 606, y+i*29, 18, MUTED, limit=606)
