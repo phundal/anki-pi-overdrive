@@ -32,6 +32,10 @@ class Replay:
     plan: tuple[int, int, int] = (0, 0, 0)
 
     def stop(self):
+        if self.run and self.run.needs_stripe:
+            self.reviews.append(f"{self.run.stripe_time:.3f}s · stopped before optical 33 confirmation")
+        elif self.run and self.run.fast and self.run.fast.provisional_curve:
+            self.reviews.append(f"{self.run.last_exit:.3f}s · stopped before verifying a marginal curve")
         if self.run and self.run.pending:
             self.reviews.append(f"{self.run.pending:.3f}s · no confirming tile before stop")
         self.run = None
@@ -111,8 +115,9 @@ class Replay:
                 if self.phase == "Quick lineup":
                     self.run = QuickLineup(self.track) if self.track else None
                 else:
-                    self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling"),
-                                         park=self.phase == "Formation")
+                    self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
+                                         park=self.phase == "Formation",
+                                         high_speed=bool(self.trials[-1].ceiling) or self.phase in ("Countdown", "Racing"))
             return
         if event != "rx":
             return
@@ -140,7 +145,12 @@ class Replay:
                 limit = POSITION_TIMEOUT + (RECOVERY_GRACE if self.recovery_fix == self.run.last_fix else 0)
                 if self.run.last_fix is not None and now - self.run.last_fix > limit:
                     raise ValueError(f"optical gap over {limit:g} seconds")
+                expected = self.run.expected
                 cross = self.run.position(t) if op == 0x27 else self.run.transition(t)
+                if sample and expected and self.run.fast and self.run.last_boundary == now:
+                    # Keep the raw wheel columns, but show the mapped geometry
+                    # accepted by the live detector for a provisional exit.
+                    sample["geometry"] = expected.kind
                 if cross:
                     self.track = self.run.circuit
                     trial.layout = self.track.description

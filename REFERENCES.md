@@ -41,11 +41,17 @@ A scan anchors at 33 or an observed 34 followed by the short departure. The scan
 
 ### Scoring
 
-With a verified map, require the correct sequence of wheel sections and optical agreement wherever codes are available, with at least half the ordinary sections identified optically. Only a full return earns a lap. The host timestamps the line at the approach exit. Confirmation may arrive later.
+With a verified map, require the correct sequence of wheel sections and optical agreement wherever codes are available. The three standard checks below require optical IDs on at least half the ordinary sections. Only a full return earns a lap. The host timestamps the line at the approach exit. Confirmation may arrive later.
 
 - **Optical** requires a matching 33 reading following the mapped approach exit.
 - **Approach + wheels** requires a 34 reading and both short wheel sections in order when 33 is missed.
 - **Wheel pair + next tile** requires both short sections and a timely matching optical fix on the first tile after the stripe when both codes are missed. Disarming clears pending evidence.
+
+During progressive calibration and racing, **mapped wheels + stripe** can verify a fast lap with sparse curve readings or a 4–5 cm wheel difference at the approach. It requires an earlier full sequence with optical 34 and 33 from this vehicle during this run. Each ordinary section and approach must match that reference within 4 cm per wheel. Up to four curve IDs may be missing, at most two in a row. At least one straight must have two distinct forward codes on the same row. The departure 33, approach 34 and returning 33 must agree on lane. The approach must average 30–38 cm with a fix in the last 450 ms and a reported speed of at least 700 mm/s. Wait up to 500 ms after the exit for 33. A missing, late or displaced stripe stops the attempt. Recovered laps never become the reference.
+
+Thermo reported 35/49 cm at a 1,000 mm/s target on a curve it previously traversed at 36/48 cm. Both average 42 cm. A 14 cm difference is provisional only on a mapped turn in the right direction, at a reported speed of at least 850 mm/s with an on-track reading in the departure lane and an optical fix at most 1.25 seconds old. Each wheel must be within 2 cm of the reference and the average within 1 cm. This forces the same independent straight and stripe checks even when many curve IDs were read.
+
+In those two modes, the initial unscored departure may include up to 30 cm of travel when the two wheels agree within 3 cm, optical 33 arrived within 250 ms and reported speed is at least 550 mm/s. Subsequent departures retain the ordinary wheel limits.
 
 The dashboard interpolates within one section and grays out stale fixes. Projection and elapsed time never add laps. Pending evidence on another driver's final lap blocks an automatic winner. The number of confirmed circuits in a replay can include free driving. A verified scan supplies one shared map. The local snapshot includes each code, geometry and orientation. Each subsequent session records its starting map for independent replay after future rescans. Reconnects and disarms start new runs with no carried progress.
 

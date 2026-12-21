@@ -176,7 +176,7 @@ class Calibration(Race):
         self.change("Sampling", "Autonomous calibration in progress. Watch the cars.")
         for q in cars:
             d = q.drive
-            self.entries[q.number] = Entry(Navigator(self.track, staged=True))
+            self.entries[q.number] = Entry(Navigator(self.track, staged=True, high_speed=self.progressive))
             self.last_line[q.number] = self.since
             self.marks[q.number] = []
             plan = (f"{self.planned_laps} {w.TEST_SPEEDS.start} {self.ceiling}" if self.progressive
@@ -281,6 +281,8 @@ class Calibration(Race):
 
     def _check_time(self, p, now):
         entry = self.entries[p.number]
+        if entry.course.confirmation_expired(now):
+            raise ValueError("Missed the deadline for optical 33 after the approach.")
         if now - self.since >= MAX_SECONDS or now - self.last_line[p.number] >= LAP_TIMEOUT:
             raise ValueError("Calibration time limit reached.")
         if now - (entry.last_fix or self.since) > POSITION_TIMEOUT:

@@ -145,19 +145,84 @@ def fraction(t: w.Telemetry) -> float:
     return 1-f if t.flags & 0x40 else f
 
 
+class LapReference:
+    """Corroborate missed curve IDs against this car's earlier optical lap."""
+    def __init__(self, circuit):
+        self.sections = circuit.sections
+        self.reference = None
+        self.exits = {}
+        self.paired_straight = False
+        self.provisional_curve = False
+        self.confirming = False
+        self.lane = None
+
+    def exit(self, index, wheels, observed, lane, paired):
+        if index == 0 and observed:
+            self.lane = lane
+        if self.sections[index].kind == "S" and paired:
+            self.paired_straight = True
+        self.exits[index] = wheels, bool(observed)
+
+    def matches_fast_curve(self, index, t):
+        # Thermo's 36/48 became 35/49 on the same turn at 1,000 mm/s.
+        # Both wheels shifted by 1 cm, with the same average travel.
+        left, right = t.wheels
+        if (not self.reference or abs(left - right) != 14
+                or self.sections[index].kind != ("L" if left < right else "R")
+                or self.lane is None or t.lane != self.lane or not t.on_track
+                or not 0 <= t.last_transition - t.last_position <= 1.25 or (t.measured or 0) < 850):
+            return False
+        a, b = self.reference[index]
+        return abs(left-a) <= 2 and abs(right-b) <= 2 and abs((left+right)-(a+b)) <= 2
+
+    def can_confirm(self, t):
+        # All exits must be present and in order (enforced by Navigator).
+        # Require an optical departure, a pair of distinct straight codes,
+        # a matching 34 and finally a fresh 33 before crediting the lap.
+        if (not self.reference or len(self.exits) != len(self.sections) or not self.paired_straight
+                or self.lane is None or self.lane != t.lane or not self.exits[len(self.sections)-1][1]
+                or not 0 <= t.last_transition - t.last_position <= .45 or (t.measured or 0) < 700):
+            return False
+        left, right = t.wheels
+        if not 30 <= (left+right)/2 <= 38 or abs(left-right) > 5:
+            return False
+        missed = consecutive = 0
+        for i in range(1, len(self.sections)):
+            wheels, seen = self.exits[i]
+            if any(abs(a-b) > 4 for a, b in zip(wheels, self.reference[i])):
+                return False
+            if seen:
+                consecutive = 0
+            else:
+                missed += 1
+                consecutive += 1
+                if self.sections[i].kind not in ("L", "R") or consecutive > 2 or missed > 4:
+                    return False
+        return True
+
+    def finish(self, direct):
+        # Never train the reference on a recovered lap or a partial start.
+        if direct and len(self.exits) == len(self.sections):
+            self.reference = {i: wheels for i, (wheels, _) in self.exits.items()}
+        self.exits.clear()
+        self.confirming = self.provisional_curve = self.paired_straight = False
+        self.lane = None
+
+
 class Navigator:
     """Build a course or follow a verified one. Feed one notification at a time.
 
     The cursor points at the section under the reader. An exit packet belongs
     to that section. Only a matching exit can advance it. Never score a timer.
     """
-    def __init__(self, circuit=None, *, staged=False, park=False):
+    def __init__(self, circuit=None, *, staged=False, park=False, high_speed=False):
         self.circuit = circuit
+        self.fast = LapReference(circuit) if high_speed and circuit and staged and not park else None
         self.park = park
         self.scan = []
         self.index = None
         self.observed = None
-        self.paired_curve = False
+        self.paired_codes = False
         self.first_offset = None
         self.seeking = 0
         self.staged = staged
@@ -180,9 +245,20 @@ class Navigator:
             return self.circuit.sections[self.index]
         return None
 
+    @property
+    def sparse(self):
+        return self.circuit is not None and self.hits < ceil((len(self.circuit.sections)-2) / 2)
+
     def check_lap_evidence(self):
-        if self.circuit and self.hits < ceil((len(self.circuit.sections)-2) / 2):
+        if self.sparse:
             raise ValueError("Too few optical checks to verify the lap.")
+
+    @property
+    def needs_stripe(self):
+        return self.fast is not None and self.fast.confirming
+
+    def confirmation_expired(self, now):
+        return self.needs_stripe and now - self.stripe_time > .5
 
     def grid_approach(self):
         """Only the final, optically identified approach on a verified map."""
@@ -191,6 +267,8 @@ class Navigator:
 
     def _complete(self, now, evidence):
         # The 34 exit is the line. Confirmation can be a section later.
+        if self.fast:
+            self.fast.finish(evidence == "optical" and self.approach)
         result = Pass(self.stripe_time, evidence, self.missing, now)
         self.awaiting = False
         self.stripe_time = None
@@ -232,10 +310,9 @@ class Navigator:
         progress = fraction(t)
         if not self.observed:
             self.first_offset = t.optical
-            self.paired_curve = False
-        elif (self.circuit is None and t.piece in w.CURVES and t.optical == self.first_offset
-              and progress > self.last_fraction):
-            self.paired_curve = True
+            self.paired_codes = False
+        elif t.optical == self.first_offset and progress > self.last_fraction:
+            self.paired_codes = True
         self.observed = optical
         self.last_index, self.last_fraction = self.index, progress
         self.progress = self.last_fraction
@@ -243,6 +320,10 @@ class Navigator:
             self.pending = None
             return self._complete(now, "wheel pair + next tile")
         if self.awaiting and t.piece == w.LINE:
+            if self.needs_stripe:
+                if self.confirmation_expired(now) or t.lane != self.fast.lane:
+                    raise ValueError("Late or displaced stripe reading after missed codes.")
+                return self._complete(now, "mapped wheels + stripe")
             if self.circuit is None:
                 self.circuit = Circuit(tuple(self.scan))
             return self._complete(now, "optical")
@@ -294,7 +375,7 @@ class Navigator:
                 # accumulated before parking. Discard this partial loop,
                 # checking later sections until the 34/33 start is found.
                 if self.seeking > 1:
-                    kind = wheel_kind(t.wheels, optical=obs, paired_curve=self.paired_curve)
+                    kind = wheel_kind(t.wheels, optical=obs, paired_curve=self.paired_codes)
                     if obs:
                         Section(obs[0], kind, obs[1])
                     elif kind == "A":
@@ -304,18 +385,37 @@ class Navigator:
             if self.seeking > (len(self.circuit.sections) if self.circuit else 64):
                 raise ValueError("No start stripe in one circuit. Place the car at the line.")
             return None
-        if self.index == 0 and not self.awaiting and obs and self.last_boundary is None:
+        if self.needs_stripe:
+            raise ValueError("Missing optical 33 after a marginal approach.")
+        if self.fast and t.wheels:
+            self.fast.exit(self.index, t.wheels, obs, t.lane, bool(obs and self.paired_codes))
+            if self.expected.kind == "A":
+                skew = abs(t.wheels[0] - t.wheels[1]) > 3
+                if self.sparse or skew or self.fast.provisional_curve:
+                    self.fast.confirming = self.fast.can_confirm(t)
+                    if self.fast.provisional_curve and not self.needs_stripe:
+                        raise ValueError("Insufficient evidence after a marginal curve.")
+        if self.needs_stripe:
+            kind = "A"
+        elif self.fast and t.wheels and self.fast.matches_fast_curve(self.index, t):
+            self.fast.provisional_curve = True
+            kind = self.expected.kind
+        elif self.index == 0 and not self.awaiting and obs and self.last_boundary is None:
             # Firmware 11866 can report the entire start straight (54/56)
             # on its first exit after a stop. Only the initial optical 33
             # can establish this departure. Never widen wheel_kind for laps.
             mean = sum(t.wheels)/2 if t.wheels else 0
             initial_straight = not self.seeking and 50 <= mean <= 62
+            # Thermo included a short run-up before 33 (30/29 cm).
+            # Only the initial, unscored exit can include this extra travel.
+            run_up = (self.fast and not self.seeking and 26 < mean <= 30
+                      and now - self.last_fix <= .25 and (t.measured or 0) >= 550)
             if (not t.wheels or abs(t.wheels[0]-t.wheels[1]) > 3
-                    or not (0 < mean <= 26 or initial_straight)):
+                    or not (0 < mean <= 26 or initial_straight or run_up)):
                 raise ValueError("Invalid first start-line boundary.")
             kind = "F"
         else:
-            kind = wheel_kind(t.wheels, expected=self.expected, optical=obs, paired_curve=self.paired_curve)
+            kind = wheel_kind(t.wheels, expected=self.expected, optical=obs, paired_curve=self.paired_codes)
         self.last_boundary = now
         if self.expected and self.expected.kind != kind:
             raise ValueError(f"Wheel geometry {kind} conflicts with mapped {self.expected.kind}.")
@@ -340,7 +440,7 @@ class Navigator:
             self.stripe_time = now
             if self.circuit is None:
                 Circuit(tuple(self.scan))  # geometry must close before accepting the stripe
-            else:
+            elif not self.needs_stripe:
                 self.check_lap_evidence()
             self.index = 0
             self.awaiting = True

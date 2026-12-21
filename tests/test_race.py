@@ -104,6 +104,46 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(self.r.phase, "Lineup")
         self.settle()
 
+    def fast_final_lap(self):
+        self.r.laps = 2
+        self.form()
+        self.press(self.p1)
+        self.c.poll()
+        self.r.since -= 3.1
+        self.p1.drive.telemetry.last_motion -= 3.1
+        self.c.poll()
+        self.assertEqual(self.r.phase, "Racing")
+        self.send(self.p1, LOOP)
+        entry = self.r.entries[1]
+        for piece in LOOP[:-1]:
+            entry.course.last_exit -= .5
+            packet = boundary(piece)
+            if piece == 36:
+                first = code(36, speed=800)
+                second = bytearray(first)
+                second[2] += 1
+                packet = first + second + packet
+            elif piece == 34:
+                packet = code(34, speed=800) + packet
+            self.p1.drive._notification(None, packet)
+        self.assertTrue(entry.course.needs_stripe)
+        self.assertEqual(entry.laps, 1)
+        self.assertIsNone(self.r.winner)
+        return entry
+
+    def test_fast_finish_waits_for_stripe(self):
+        entry = self.fast_final_lap()
+        self.p1.drive._notification(None, code(33, speed=800))
+        self.assertEqual((self.r.winner, entry.laps, entry.recovered), (1, 2, 1))
+
+    def test_unconfirmed_fast_finish_stops_without_a_winner(self):
+        entry = self.fast_final_lap()
+        entry.course.stripe_time -= .51
+        self.c.poll()
+        self.assertFalse(self.p1.drive.armed)
+        self.assertIsNone(self.r.winner)
+        self.assertIn("optical 33", self.c.message)
+
     def test_wait_for_every_driver_and_every_arrival(self):
         p2 = self.player(16)
         self.press(self.p1)

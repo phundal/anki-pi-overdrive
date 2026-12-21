@@ -364,6 +364,9 @@ class Race:
             if d.last_input and now - d.last_input > INPUT_TIMEOUT:
                 self.c.stop_all("Controller input stalled. Ready up again.")
                 return
+            if self.phase == "Racing" and self.entries[p.number].course.confirmation_expired(now):
+                self.navigation_error(f"P{p.number} missed the deadline for optical 33 after the approach.")
+                return
         if self.phase in ("Formation", "Quick lineup"):
             if now - self.since >= 45:
                 self.navigation_error("Lineup timed out. Check the circuit and direction.")
@@ -414,7 +417,7 @@ class Race:
                     return
                 # The first departure is worth zero, even after a manual correction.
                 entry = self.entries[p.number]
-                entry.course = Navigator(self.track, staged=True)
+                entry.course = Navigator(self.track, staged=True, high_speed=True)
                 entry.laps = 0
             self.change("Racing", "GO! Use R2 to accelerate.")
 

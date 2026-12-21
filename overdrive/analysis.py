@@ -58,7 +58,7 @@ class Trial:
         if self.ceiling:
             item["target_mm_s"] = self.active_target or ""
         try:
-            kind = wheel_kind(t.wheels, expected=nav.expected, optical=nav.observed, paired_curve=nav.paired_curve)
+            kind = wheel_kind(t.wheels, expected=nav.expected, optical=nav.observed, paired_curve=nav.paired_codes)
         except ValueError:
             kind = "?"
         left, right = t.wheels or ("", "")

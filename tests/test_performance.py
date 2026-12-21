@@ -149,6 +149,45 @@ class SpeedTests(unittest.TestCase):
         self.assertEqual(replay.trials[0].attempt()["last_verified_target_mm_s"], 700)
         self.assertEqual(replay.trials[0].attempt()["interrupted_target_mm_s"], 750)
 
+    def marginal_lap(self):
+        self.start(800)
+        self.lap()
+        self.written()
+        for piece in SIX:
+            if piece == 40:
+                first = code(40, speed=700)
+                second = bytearray(first)
+                second[2] += 1
+                self.frame(first + second)
+            elif piece == 34:
+                self.frame(code(34, speed=710))
+            self.frame(boundary(piece))
+        self.assertEqual((self.d.target, self.r.entries[1].laps), (700, 1))
+
+    def test_marginal_lap_requires_confirmation_before_speed_change(self):
+        self.marginal_lap()
+        self.frame(code(33, speed=705))
+        self.assertEqual(self.d.target, 750)
+        self.c.stop_all()
+        lap = self.save()["laps"][-1]
+        self.assertEqual((lap["missed"], lap["evidence"]), (4, "mapped wheels + stripe"))
+        replay, = self.log.replay(self.root/"recovered.csv").values()
+        self.assertEqual(replay.passes[-1].evidence, lap["evidence"])
+        self.assertIn("Live 2 · replay 2", replay.summary())
+
+    def test_no_stripe_stops_even_when_no_more_boundaries_arrive(self):
+        self.marginal_lap()
+        for _ in range(3):
+            self.frame(wire.packet(0x17))
+        self.frame(code(33, speed=705))
+        run = self.save()
+        self.assertIn("optical 33", run["result"])
+        self.assertEqual(len(run["laps"]), 1)
+        self.assertEqual(run["interrupted"]["target_mm_s"], 700)
+        replay, = self.log.replay(self.root/"stopped.csv").values()
+        self.assertEqual(len(replay.passes), 1)
+        self.assertIn("stopped before optical 33 confirmation", replay.summary())
+
     def test_zero_laps_on_immediate_off_track_status(self):
         self.frame(bytes.fromhex("053f00000000"))
         self.start()
