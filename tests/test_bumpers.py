@@ -86,6 +86,7 @@ class BumperTests(unittest.TestCase):
     def test_formation_ignores_initial_approach_and_only_parks_after_lap(self):
         self.r.quick = False
         self.start()
+        self.assertEqual(self.d.target, 500)
         self.d._notification(None, code(34))
         self.tick(.8)
         self.assertIsNone(self.r.entries[1].brake_at)
@@ -93,6 +94,7 @@ class BumperTests(unittest.TestCase):
         for piece in SIX[:-1]:
             self.tick(.3)
             self.d._notification(None, code(piece) + boundary(piece))
+        self.assertEqual(self.d.target, 180)
         self.d._notification(None, code(34, speed=180))
         self.tick(.6)
         self.assertEqual(self.r.phase, "Lineup")
@@ -124,7 +126,7 @@ class BumperTests(unittest.TestCase):
         self.start()
         self.d._notification(None, code(40))
         self.tick(.8)
-        self.assertEqual(self.d.target, 300)
+        self.assertEqual(self.d.target, 500)
         self.assertFalse(any(kind == "grid_brake" for _, _, kind, _ in self.log))
 
     def test_independent_offsets_saved_by_vehicle_and_locked_while_driving(self):

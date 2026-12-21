@@ -139,7 +139,7 @@ class RecoveryTests(unittest.TestCase):
         self.advance(1.884)
         self.send(bytes.fromhex("10270b1100000000a90007ffff00000000"))
         self.assertTrue(self.d.armed)
-        self.assertEqual(self.d.target, 300)
+        self.assertEqual(self.d.target, 500)
         self.assertTrue(any(e == "recovered" for _,_,e,_ in self.rows))
 
     def test_one_valid_exit_can_buy_half_a_second_at_crawl(self):
@@ -149,7 +149,7 @@ class RecoveryTests(unittest.TestCase):
         self.advance(1.92)
         self.assertTrue(self.d.armed)
         self.send(code(40))
-        self.assertEqual(self.d.target, 300)
+        self.assertEqual(self.d.target, 500)
         self.advance(2.05)
         self.assertFalse(self.d.armed, "Initial grace must not extend later gaps")
         self.assertFalse(self.r.quick)
@@ -177,7 +177,7 @@ class RecoveryTests(unittest.TestCase):
         self.advance(.22)
         self.send(code(17))
         self.assertTrue(self.d.armed)
-        self.assertEqual(self.d.target, 300)
+        self.assertEqual(self.d.target, 500)
         self.assertEqual(self.r.entries[1].laps, 0)
 
     def test_guardian_no_code_stops_with_battery_advice_and_fallback(self):
@@ -254,7 +254,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.d.target, CRAWL_SPEED)
         self.advance(.2)
         self.send(code(20))
-        self.assertEqual(self.d.target, 300)
+        self.assertEqual(self.d.target, 500)
         self.send(boundary(20))
         self.advance(.5)
         self.send(boundary(34))

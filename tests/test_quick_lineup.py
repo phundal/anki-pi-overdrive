@@ -59,7 +59,7 @@ class LocatorTests(unittest.TestCase):
         t.feed(code(20), 1.5)
         nav.position(t)
         self.assertEqual(nav.index, 5)
-        self.assertEqual(nav.speed, 300)
+        self.assertEqual(nav.speed, 500)
         t.feed(boundary(20), 1.8)
         nav.transition(t)
         self.assertEqual(nav.speed, 180)
@@ -217,7 +217,7 @@ class LineupTests(unittest.TestCase):
                 self.confirm(p2)
                 self.confirm(p3)
                 self.p.drive._notification(None, code(40, 1))
-                self.assertEqual(self.p.drive.target, 300)
+                self.assertEqual(self.p.drive.target, 500)
                 if fault == "shared":
                     p2.drive._notification(None, code(34, 1))
                 elif fault == "drift":

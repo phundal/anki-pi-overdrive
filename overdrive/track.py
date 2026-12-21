@@ -975,7 +975,8 @@ class QuickLineup(Navigator):
     def speed(self):
         # Acquire a position and negotiate the approach at low speed. Accelerate
         # only on a unique match away from the stripe.
-        return 300 if not self.needs_fix and self.expected and self.expected.kind in ("S", "L", "R") else 180
+        cruising = not self.needs_fix and self.expected and self.expected.kind in ("S", "L", "R")
+        return w.LINEUP_SPEED if cruising else w.CRAWL_SPEED
 
     def position(self, t):
         now = t.last_position

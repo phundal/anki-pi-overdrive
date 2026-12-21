@@ -89,8 +89,11 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
                 p.sample(1, 0, monotonic())
                 await until(lambda: client.target == 300)
                 self.assertEqual(client.acceleration, 750)
+                p.drive.formation_speed(500)
+                await until(lambda: client.target == 500)
+                self.assertEqual(client.acceleration, 750)
                 with self.assertRaises(ValueError):
-                    p.drive.formation_speed(301)
+                    p.drive.formation_speed(501)
                 c.stop_all()
                 await until(lambda: client.target == 0)
 

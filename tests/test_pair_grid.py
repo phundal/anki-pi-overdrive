@@ -67,7 +67,9 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
     def approach(self):
         self.ready()
         for piece in SIX[:-1]:
+            self.assertEqual([p.drive.target for p in self.players], [500, 500])
             self.section(piece)
+        self.assertEqual([p.drive.target for p in self.players], [180, 180])
         self.send(lambda lane: code(34, lane, 180))
         self.assertTrue(all(e.brake_at for e in self.r.entries.values()))
 
@@ -147,7 +149,7 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         self.section(33)
         self.send(lambda lane: code(17, lane))
         self.tick()
-        self.assertEqual((a.target, b.target), (300, 180))
+        self.assertEqual((a.target, b.target), (500, 180))
         self.assertEqual((a.grid_lane, b.grid_lane), (None, None))
         a._notification(None, boundary(17))
         self.tick(.15)
@@ -158,6 +160,7 @@ class PairGridTests(unittest.IsolatedAsyncioTestCase):
         a._notification(None, second)
         self.tick(.1)
         self.assertEqual((a.grid_lane, b.grid_lane), (2, None))
+        self.assertEqual((a.target, b.target), (500, 500))
         await a._steer(self.now)
         self.assertEqual(a._send.await_args_list, [call(w.offset(-22.5)), call(w.lane_change(2))])
         self.tick()

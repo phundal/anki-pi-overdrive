@@ -174,10 +174,10 @@ class RaceTests(unittest.TestCase):
         self.press(p2)
         self.assertEqual(self.r.phase, "Formation")
         for p in (self.p1, p2):
-            self.assertEqual(p.drive.target, 300)
+            self.assertEqual(p.drive.target, 500)
             p.sample(1, 0, monotonic())
             self.c.command(p, "square")
-            self.assertEqual(p.drive.target, 300)
+            self.assertEqual(p.drive.target, 500)
             self.assertFalse(p.drive.turbo_until)
             self.c.command(p, "right")
             self.assertEqual(p.drive.request, 0)

@@ -8,6 +8,7 @@ from time import monotonic
 
 from . import protocol as wire
 from .discovery import Vehicle
+from .protocol import CRAWL_SPEED
 
 LOG = logging.getLogger("overdrive")
 DEAD_ZONE = 0.07
@@ -18,7 +19,6 @@ INPUT_TIMEOUT = 0.40
 POSITION_TIMEOUT = 2.0
 ACQUIRE_TIMEOUT = 0.6
 FORMATION_ACQUIRE_TIMEOUT = 1.0
-CRAWL_SPEED = 180
 CURVE_FRACTION = .85
 RECOVERY_AFTER = 1.5
 RECOVERY_GRACE = 0.5
@@ -366,7 +366,7 @@ class Drive:
 
     def formation_speed(self, speed: int):
         # Zero holds the car while Quick Lineup waits for a fresh stripe report.
-        if not self.armed or self.testing or not 0 <= speed <= 300:
+        if not self.armed or self.testing or not 0 <= speed <= wire.LINEUP_SPEED:
             raise ValueError("Formation needs an armed vehicle and a low speed.")
         self._end_turbo("automatic")
         self.automatic = True
@@ -377,7 +377,7 @@ class Drive:
         """Queue an absolute destination for the serialized BLE writer."""
         t = self.telemetry
         if (not self.armed or not self.automatic or self.testing or self.closing or self.need_stop
-                or lane not in (1, 2) or not 0 < self.target <= 300 or not t.measured
+                or lane not in (1, 2) or not 0 < self.target <= wire.LINEUP_SPEED or not t.measured
                 or not t.on_track or t.lane is None or t.piece in (wire.LINE, wire.APPROACH)
                 or t.last_position < self.started or t.last_position <= max(self.last_lane, t.last_transition)
                 or now-t.last_position > LANE_AGE or now-self.last_lane < 1.2

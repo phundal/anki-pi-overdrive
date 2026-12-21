@@ -19,7 +19,7 @@ COUNTDOWN_SECONDS = 3
 def brake_delay(measured, setback, *, simulated=False):
     """Estimate time to issue STOP after the first mark on approach 34."""
     # Allow one observed BLE round trip for reports, polling and command
-    # delivery. A vehicle still slowing from 300 covers extra ground.
+    # delivery. A vehicle still slowing from cruise covers extra ground.
     speed = max(CRAWL_SPEED, measured)
     radio_delay = 0 if simulated else .060
     extra = (speed - CRAWL_SPEED) ** 2 / (2 * wire.AUTO_ACCEL)
@@ -265,7 +265,7 @@ class Race:
             if assigned is not None and self.c.trace:
                 self.c.trace(q.drive.vehicle.tag, "grid_lane", str(assigned+1))
             # Give stationary cars a chance to report the stripe before rolling.
-            q.drive.formation_speed(0 if quick else 300)
+            q.drive.formation_speed(0 if quick else wire.LINEUP_SPEED)
 
     def position(self, p, t):
         self._update(p, t, False)
@@ -472,7 +472,8 @@ class Race:
         for i in moving:
             e = entries[i]
             approach = e.course.expected and e.course.expected.kind == "A"
-            speed = CRAWL_SPEED if i == slow or approach or roster[i].drive.acquire_deadline is not None else 300
+            crawl = i == slow or approach or roster[i].drive.acquire_deadline is not None
+            speed = CRAWL_SPEED if crawl else wire.LINEUP_SPEED
             if roster[i].drive.target != speed:
                 roster[i].drive.formation_speed(speed)
 

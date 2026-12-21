@@ -51,7 +51,7 @@ On **Home → Free drive** or **Home → Race**, choose **Top speed (mm/s)** bef
 | 800 mm/s | 60% higher | Try one car after checking turns and braking at 650 |
 | **1,000 mm/s** | **100% higher** | **Default** for Free drive and Race |
 
-The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Scanning, automatic lineup and fixed-speed calibration use at most 300 mm/s. Slow recovery caps the target at 180 mm/s. Only [Progressive](#progressive-speed-test) and [Data collection](#data-collection) can request more than 1,400 mm/s.
+The acceleration request scales with the selected limit. L2 braking strength stays the same, so allow more stopping room at higher speeds. Formation laps and Quick Lineup cruise at **500 mm/s** and slow to **180 mm/s** for the final approach. Track scans and fixed-speed calibration stay at or below 300 mm/s. Slow recovery caps the target at 180 mm/s. Only [Progressive](#progressive-speed-test) and [Data collection](#data-collection) can request more than 1,400 mm/s.
 
 After a run, open **Reports** to compare each car's median reported speed with the full throttle target. The comparison uses position reports received while that target was requested, including readings as the car accelerates. Short bursts can give low medians. If you see sliding or missed codes, go back to Home and select a lower speed.
 

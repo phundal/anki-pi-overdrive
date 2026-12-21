@@ -18,6 +18,8 @@ TRUCKS = {15, 16, 17}
 SPEED_LIMITS = (500, 650, 800, 1000)  # Normal full R2 targets in mm/s.
 MAX_SPEED = SPEED_LIMITS[-1]
 DEFAULT_LIMIT = MAX_SPEED
+LINEUP_SPEED = 500
+CRAWL_SPEED = 180
 TURBO_SPEED = 1400
 TEST_SPEEDS = range(800, 1501, 50)
 # Existing profiles and replays can include the earlier 650–750 mm/s steps.
