@@ -14,7 +14,7 @@ import pygame as pg
 
 from overdrive.__main__ import window
 from overdrive.console import Console
-from overdrive.display import Display, SIZE, font
+from overdrive.display import Display, SIZE, TEXT, face_button, font, prompt
 from overdrive.drive import Drive
 from overdrive.inputs import Inputs
 from overdrive.menu import Menu
@@ -34,6 +34,41 @@ class MenuTests(unittest.TestCase):
     def tearDown(self):
         font.cache_clear()
         pg.quit()
+
+    def test_controller_symbols_in_home_garage_race_and_reports(self):
+        with patch("overdrive.display.face_button", wraps=face_button) as draw:
+            self.menu.draw(self.view, 1)
+            self.assertEqual([call.args[0] for call in draw.call_args_list], ["Cross", "Circle"])
+            c = Console(race=True)
+            c.attach("DualShock 4")
+            draw.reset_mock()
+            self.view.draw(c)
+            self.assertEqual({call.args[0] for call in draw.call_args_list},
+                             {"Triangle", "Cross", "Circle", "Square"})
+            with TemporaryDirectory() as root:
+                with Recorder(Path(root)/"drive-1.csv", False) as trace:
+                    trace("", "warning", "Press Square to scan.")
+                draw.reset_mock()
+                Reports(False, Path(root)).draw(self.view)
+                self.assertEqual([call.args[0] for call in draw.call_args_list],
+                                 ["Square", "Cross", "Circle"])
+
+    def test_inline_icons_are_distinct_and_never_clipped_or_substituted_in_words(self):
+        buttons = ("Cross", "Circle", "Square", "Triangle")
+        icons = [face_button(name, 28) for name in buttons]
+        self.assertEqual(len({pg.image.tobytes(icon, "RGBA") for icon in icons}), 4)
+        for icon in icons:
+            self.assertEqual(icon.get_at((0, 0)).a, 0)
+            # Smooth scaling rounds alpha slightly differently by platform.
+            self.assertGreaterEqual(icon.get_at((14, 14)).a, 250)
+        canvas = self.view.canvas
+        with patch("overdrive.display.face_button", wraps=face_button) as draw:
+            label = "Enter to confirm. Crossing evidence."
+            self.assertEqual(prompt(canvas, label, 0, 5, 18, TEXT), font(18, "body").size(label)[0])
+            self.assertLessEqual(prompt(canvas, "Triangle to scan", 0, 5, 18, TEXT, limit=25), 25)
+            draw.assert_not_called()
+            self.assertEqual(prompt(canvas, "Cross", 0, 5, 18, TEXT, limit=28), 28)
+            draw.assert_called_once_with("Cross", 28)
 
     def test_scaled_mouse_setup_and_return(self):
         viewport = pg.Rect(70, 100, 640, 400)

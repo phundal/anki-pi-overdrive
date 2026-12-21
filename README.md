@@ -127,6 +127,10 @@ Reports run offline. The text includes all vehicles, the ordered track, elapsed 
 
 ## Controls
 
+Trackside shows the four face buttons as colored symbols in circles. Look for a blue × (Cross), green △ (Triangle), pink □ (Square) and red ○ (Circle).
+
+![Race lobby prompts with all four controller symbols](docs/controller-prompts.png)
+
 | Action | DualShock 4 | Keyboard |
 | --- | --- | --- |
 | Find nearby vehicles | Triangle | S |

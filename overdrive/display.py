@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import re
 from time import monotonic
 
 import pygame as pg
@@ -19,6 +20,26 @@ AMBER = "#ffca75"
 RED = "#ff796e"
 COLORS = ("#63efc5", "#8cbcff", "#ffc475", "#dfacfe")
 PAINT = ("#fb7348", "#78afff", "#fbbf41", "#5ddcba", "#d8beff", "#e76b65")
+FACE_BUTTON = re.compile(r"\b(Cross|Circle|Square|Triangle)\b")
+
+
+@lru_cache(maxsize=24)
+def face_button(name, diameter):
+    """Draw the DualShock shapes at high resolution, independent of installed fonts."""
+    icon = pg.Surface((120, 120), pg.SRCALPHA)
+    pg.draw.circle(icon, "#8796a9", (60, 60), 60)
+    pg.draw.circle(icon, "#101722", (60, 60), 55)
+    if name == "Cross":
+        for a, b in (((35, 35), (85, 85)), ((35, 85), (85, 35))):
+            pg.draw.line(icon, "#85bdff", a, b, 13)
+    elif name == "Circle":
+        pg.draw.circle(icon, "#ff807d", (60, 60), 36, 10)
+    elif name == "Square":
+        pg.draw.rect(icon, "#ffa3d8", (29, 29, 62, 62), width=10, border_radius=4)
+    elif name == "Triangle":
+        pg.draw.polygon(icon, MINT, [(60, 19), (102, 91), (18, 91)])
+        pg.draw.polygon(icon, "#101722", [(60, 38), (85, 81), (35, 81)])
+    return pg.transform.smoothscale(icon, (diameter, diameter))
 
 
 @lru_cache(maxsize=60)
@@ -44,6 +65,37 @@ def text(s, value, x, y, size=19, color=TEXT, style="body", *, right=False, limi
     rendered = face.render(value, True, color)
     s.blit(rendered, (x - rendered.get_width() if right else x, y))
     return rendered.get_width()
+
+
+def prompt(s, value, x, y, size, color, style="body", *, limit=None):
+    """Render controller prompts inline. Keep the underlying log messages readable."""
+    parts = FACE_BUTTON.split(value)
+    if len(parts) == 1:
+        return text(s, value, x, y, size, color, style, limit=limit)
+    face = font(size, style)
+    diameter = size + 10
+    widths = [diameter if i % 2 else face.size(part)[0] for i, part in enumerate(parts)]
+    # Reserve the ellipsis before drawing so a button is always shown whole.
+    room = sum(widths)
+    if limit is not None and room > limit:
+        room = limit - face.size("…")[0]
+        if room < 0:
+            return 0
+    cursor = x
+    for i, (part, width) in enumerate(zip(parts, widths)):
+        if cursor - x + width > room:
+            if i % 2:
+                part = ""
+            while part and cursor - x + face.size(part)[0] > room:
+                part = part[:-1]
+            cursor += text(s, part.rstrip() + "…", cursor, y, size, color, style)
+            break
+        if i % 2:
+            s.blit(face_button(part, diameter), (cursor, y + (face.get_height() - diameter + 1)//2))
+        elif part:
+            text(s, part, cursor, y, size, color, style)
+        cursor += width
+    return cursor - x
 
 
 def tag(s, name, x, y, color=MUTED):
@@ -228,7 +280,7 @@ class Display:
                      "3    Choose a vehicle with the D-pad.",
                      "4    Press Cross to connect."]
             for n, line in enumerate(lines):
-                text(s, line, 442, 238+n*46, 20, MUTED)
+                prompt(s, line, 442, 238+n*46, 20, MUTED)
         else:
             label = "Not connected" if not d else ("Releasing" if d.closing else d.label)
             if c.race and d and d.ready and not d.closing:
@@ -352,7 +404,7 @@ class Display:
             if c.race.phase in ("Sampling", "Complete") and p.number in c.race.entries:
                 control(self, f"Mark P{p.number}", 1072, 677, 160, "mark", MINT, BG, enabled=c.race.can_mark(p))
                 hint_width = min(hint_width, 1000)
-        text(s, hint, 52, 686, 20, AMBER if warn else TEXT, "bold", limit=hint_width)
+        prompt(s, hint, 52, 686, 20, AMBER if warn else TEXT, "bold", limit=hint_width)
         controls = ("Up  Gas     Down  Brake     Left / Right  Lane     Enter  Connect / arm     Backspace  Release"
                     if p.pad == "Keyboard" else
                     "R2  Gas     L2  Brake     D-pad  Lane     Cross  Connect / arm     Circle  Release     Triangle  Scan")
@@ -376,6 +428,6 @@ class Display:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else
                         "1–4  Slot     Tab / L1  Setting     Left / Right  Adjust     C  Review     T  Map     Enter  Confirm")
-        text(s, controls, 34, 751, 18, MUTED, limit=1030)
+        prompt(s, controls, 34, 751, 18, MUTED, limit=1030)
         text(s, "Esc / Share   Home", 1246, 751, 18, MUTED, right=True)
         return s

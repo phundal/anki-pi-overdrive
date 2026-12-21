@@ -5,7 +5,7 @@ import textwrap
 import pygame as pg
 
 from .calibration_view import control
-from .display import BG, CARD, TEXT, MUTED, MINT, AMBER, SUB, box, text, tag
+from .display import BG, CARD, TEXT, MUTED, MINT, AMBER, SUB, box, prompt, text, tag
 from .map_view import review_surface
 from .replay import session_report
 
@@ -83,9 +83,9 @@ class Reports:
             for i, line in enumerate(self.lines[self.offset:self.offset + self.PAGE]):
                 heading = i + self.offset == 0 or line.startswith("Trial ") or " · " in line and line.startswith("P")
                 hue = AMBER if "Review " in line else MINT if heading else TEXT
-                text(s, line, 56, 183 + i*30, 17, hue, "mono", limit=1168)
+                prompt(s, line, 56, 183 + i*30, 17, hue, "mono", limit=1168)
             if self.bottom:
                 control(view, "Page up", 940, 733, 144, "up", enabled=self.offset > 0)
                 control(view, "Page down", 1096, 733, 152, "down", enabled=self.offset < self.bottom)
-        text(s, "Left / Right   Session      Up / Down   Page      Enter / Cross   Map      Esc / Circle   Home",
-             34, 744, 18, MUTED)
+        prompt(s, "Left / Right   Session      Up / Down   Page      Enter / Cross   Map      Esc / Circle   Home",
+               34, 744, 18, MUTED, limit=890)

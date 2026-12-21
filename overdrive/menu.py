@@ -4,7 +4,7 @@ import pygame as pg
 from .calibration import DEFAULT_LAPS, DEFAULT_SPEED
 from .calibration_view import control
 from .display import (BG, CARD, SUB, BORDER, TEXT, MUTED, MINT, AMBER, COLORS,
-                      box, text, tag, emblem, vehicle_icon)
+                      box, text, tag, emblem, prompt, vehicle_icon)
 from .inputs import ACTIONS, KEYS
 from .protocol import DEFAULT_LIMIT, SPEED_LIMITS
 from .reports import Reports
@@ -167,7 +167,7 @@ class Menu:
         self.setup(view)
         box(s, 32, 739, 1216, 1, BORDER, 0)
         hint = "Arrows / D-pad   Navigate and adjust      Enter / Cross   Select      Esc / Circle   Back"
-        text(s, self.warning or hint, 34, 758, 18, AMBER if self.warning else MUTED, limit=1210)
+        prompt(s, self.warning or hint, 34, 758, 18, AMBER if self.warning else MUTED, limit=1210)
         return s
 
     def setup(self, view):
@@ -237,7 +237,7 @@ class Menu:
                      "Scan for vehicles in the lobby with Triangle or S.")
         for i, line in enumerate(lines):
             y = 535 if self.mode == "race" else 522
-            text(s, line, 606, y+i*29, 18, MUTED, limit=606)
+            prompt(s, line, 606, y+i*29, 18, MUTED, limit=606)
         if self.focus == "open":
             box(s, 598, 609, 620, 72, TEXT, 11, 2)
         control(view, button, 604, 615, 608, "open", hue, BG, height=60)
