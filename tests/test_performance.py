@@ -287,6 +287,17 @@ class SpeedTests(unittest.TestCase):
             curve, = [row for row in csv.DictReader(f) if row["curve_mm_s"]]
         self.assertEqual((curve["target_mm_s"], curve["slot"], curve["curve_mm_s"]), ("1200", "1", "1194"))
 
+    def test_restart_cannot_coast_past_a_missing_departure_code(self):
+        self.start()
+        self.written()
+        self.frame(wire.packet(0x29, bytes(14) + bytes((52, 53))))
+        self.assertTrue(self.d.armed)
+        for _ in range(2):
+            self.now += .23
+            self.p.sample(0, 0, self.now)
+            self.c.poll()
+        self.assertIn("departure code", self.save()["result"])
+
     def test_no_promotion_without_writer_or_on_nonadjacent_jump(self):
         self.start()
         self.lap(write=False)

@@ -154,7 +154,7 @@ class FastTrackingTests(unittest.TestCase):
                 approach(codes, elapsed)
 
     def fast_right(self, *, optical=1199, turn=(57, 39), elapsed=.388482,
-                   history=3, age=.06, reply=None, lane=1):
+                   history=3, age=.06, reply=None, lane=1, codes=3):
         # Big Bang's first bend after the three codes on straight 36.
         route = (33, 36, 18, 18, 39, 40, 17, 20, 34)
         circuit = Circuit(tuple(Section(s.piece, "R" if s.kind == "L" else s.kind)
@@ -165,7 +165,7 @@ class FastTrackingTests(unittest.TestCase):
                    for at, frame in sequence(route)]
         run(nav, initial + [(9., code(33, speed=optical))])
         frames = [(9.06, boundary(33))]
-        for i in range(3):
+        for i in range(3-codes, 3):
             fix = bytearray(code(36, lane=lane if i == 2 else 1, speed=optical))
             fix[2] += i
             frames.append((9.18+i*.13, fix))
@@ -207,6 +207,19 @@ class FastTrackingTests(unittest.TestCase):
                        dict(turn=(54, 36))):
             with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Ambiguous"):
                 self.fast_right(**kwargs)
+
+    def test_20_cm_difference_needs_full_straight_and_tighter_centre_distance(self):
+        def approach(**changes):
+            options = dict(turn=(57, 37), optical=1230, history=5, elapsed=.42035)
+            return self.fast_right(**(options | changes))
+        nav = approach()
+        self.assertTrue(nav.fast.provisional_curve)
+        self.assertEqual(nav.fast.speed_curves, {2:1118})
+        self.assertTrue(approach(turn=(58, 39)).fast.provisional_curve)
+        for change in (dict(codes=2), dict(optical=1149), dict(history=4), dict(age=.2),
+                       dict(turn=(58, 37)), dict(turn=(59, 40)), dict(elapsed=.43)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                approach(**change)
 
     def test_fast_left_turn_uses_the_same_speed_limits(self):
         nav = self.big_bang(seed=[[2, 2, 38, 47]])
@@ -283,6 +296,32 @@ class FastTrackingTests(unittest.TestCase):
         # Three cm from the recovered reading, six from the verified one.
         with self.assertRaisesRegex(ValueError, "Too few"):
             run(nav, [(at + 3.4, frame) for at, frame in fast_lap(turn=(33, 45))])
+
+    def test_progressive_restart_needs_a_fresh_correctly_oriented_anchor(self):
+        def attempt():
+            return Navigator(make_map(), staged=True, high_speed=True, progressive=True)
+        carried = [(0., wheels(52, 53))]
+        nav = attempt()
+        self.assertFalse(run(nav, carried + [(.326, code(33, speed=704)), (.386, boundary(33))]))
+        self.assertEqual(nav.index, 1)
+        for bad in [(.5, code(33, speed=650)), (.3, code(33, flags=64, speed=650)),
+                    (.3, code(17, speed=650)), (.3, boundary(33)), (.3, code(33, speed=0))]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                run(attempt(), carried+[bad])
+        for first in [(11, 11), (27, 26)]:
+            pair = [(0., wheels(*first)), (.39, boundary(33))]
+            with self.assertRaises(ValueError):
+                run(attempt(), pair + [(.7, code(18, speed=650))])
+            with self.assertRaises(ValueError):
+                run(attempt(), pair + [(.7, boundary(17))])
+            nav = attempt()
+            start = pair + [(.69, code(17, speed=650)), (1.1, boundary(17))]
+            self.assertFalse(run(nav, start))
+            self.assertEqual(nav.index, 2)
+            self.assertFalse(nav.fast.reference)
+            lap, = run(nav, list(sequence(SIX[2:], start=1.5)) + [(6.5, code(33))])
+            self.assertEqual(lap.evidence, "optical")
+            self.assertFalse(nav.fast.reference)
 
     def test_short_run_up_only_for_initial_fresh_unscored_departure(self):
         start = [(1., code(33, speed=672)), (1.12, wheels(30, 29))]

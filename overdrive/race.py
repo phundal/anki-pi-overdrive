@@ -52,11 +52,12 @@ class Race:
         self.bumpers = {}
         self.profiles = Profiles(console.store)
 
-    def driving_course(self, drive):
+    def driving_course(self, drive, *, progressive=False):
         samples = self.profiles.curve_samples(drive, self.track)
         if samples and self.c.trace:
             self.c.trace(drive.vehicle.tag, "curve_seed", json.dumps(samples))
-        return Navigator(self.track, staged=True, high_speed=True, curve_samples=samples)
+        return Navigator(self.track, staged=True, high_speed=True, curve_samples=samples,
+                         progressive=progressive)
 
     def bumper(self, p):
         return self.bumpers.get(p.drive.vehicle.key, DEFAULT_BUMPER_MM)

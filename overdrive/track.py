@@ -193,7 +193,7 @@ class CurveHistory:
         return (abs(left-a) <= limit and abs(right-b) <= limit
                 and abs(left+right-total) <= 4 and abs(left-right) <= abs(a-b)+7)
 
-    def matches_at_speed(self, lane, index, wheels, reference, speed):
+    def matches_at_speed(self, lane, index, wheels, reference, speed, full_straight):
         """Bound extra wheel separation without widening the centre path."""
         readings = self.by_slot.get((lane, index), ())
         if speed < 1050 or len(readings) < 3:
@@ -202,11 +202,18 @@ class CurveHistory:
         # At higher speeds the outer wheel can travel farther and the
         # inner less. Require agreement with both the live lap and history.
         limit = 18 if speed >= 1150 else 17
+        mean_tolerance = 2
+        if abs(left-right) > limit and full_straight and speed >= 1100 and len(readings) >= 5:
+            # At the end of a fully read straight, Big Bang's 57/37
+            # averaged 47 cm against a 47.5 cm reference. Require a
+            # tighter centre distance for any additional wheel spread.
+            limit = 20
+            mean_tolerance = 1
         if abs(left-right) > limit:
             return False
         a, b = reference
-        return (abs(left+right-a-b) <= 4
-                and abs(left+right-median(l+r for l, r in readings)) <= 4
+        return (abs(left+right-a-b) <= 2*mean_tolerance
+                and abs(left+right-median(l+r for l, r in readings)) <= 2*mean_tolerance
                 and abs(left-a) <= 6 and abs(right-b) <= 6
                 and abs(left-median(l for l, _ in readings)) <= 6
                 and abs(right-median(r for _, r in readings)) <= 6)
@@ -274,7 +281,7 @@ class LapReference:
 
     def matches_fast_curve(self, index, t, elapsed):
         left, right = t.wheels
-        if (not self.reference or not 14 <= abs(left-right) <= 18
+        if (not self.reference or not 14 <= abs(left-right) <= 20
                 or not self.exits.get(0, (None, False))[1]
                 or self.sections[index].kind != ("L" if left < right else "R")
                 or self.lane is None or self.pending_lane or t.tracked_lane != self.lane or not t.on_track
@@ -293,9 +300,13 @@ class LapReference:
         # Record exactly which slot passed the tighter centre-path check so
         # the finish check can retain its 4 cm per-wheel rule everywhere else.
         slowest = min(speed, self.optical_speed, t.measured)
+        full_straight = (min(self.optical_speed, t.measured) >= 1150
+                         and t.last_transition - t.last_position <= .6
+                         and t.piece in w.STRAIGHTS and self.straight_codes == 3
+                         and self.sections[index-1].kind == "S" and self.exits[index-1][1])
         if (not self.mixed_lane and t.last_transition - t.last_position <= 1.
                 and max(speed, self.optical_speed, t.measured) <= 1.12 * slowest
-                and self.curves.matches_at_speed(self.lane+1, index, t.wheels, (a, b), slowest)):
+                and self.curves.matches_at_speed(self.lane+1, index, t.wheels, (a, b), slowest, full_straight)):
             self.speed_curves[index] = round(speed)
             return True
         if abs(left-right) > 16 or abs(left-a) > 4 or abs(right-b) > 4:
@@ -377,9 +388,12 @@ class Navigator:
     The cursor points at the section under the reader. An exit packet belongs
     to that section. Only a matching exit can advance it. Never score a timer.
     """
-    def __init__(self, circuit=None, *, staged=False, park=False, high_speed=False, curve_samples=()):
+    def __init__(self, circuit=None, *, staged=False, park=False, high_speed=False, curve_samples=(),
+                 progressive=False):
         self.circuit = circuit
         self.fast = LapReference(circuit, curve_samples) if high_speed and circuit and staged and not park else None
+        self.progressive = progressive and self.fast is not None
+        self.departure_deadline = None
         self.park = park
         self.scan = []
         self.index = None
@@ -443,6 +457,10 @@ class Navigator:
         now = t.last_position
         if t.lane is None or t.flags is None or t.flags & 0x20:
             raise ValueError("Unknown or reverse code. Check placement and direction.")
+        if self.departure_deadline is not None:
+            if now > self.departure_deadline or (t.measured or 0) < 500:
+                raise ValueError("No timely departure code. Stage before the stripe.")
+            self.departure_deadline = None
         if (self.pending or self.awaiting) and self.last_fix is not None and now - self.last_fix > 2:
             raise ValueError("No timely optical confirmation of the line.")
         self.last_fix = now
@@ -507,7 +525,26 @@ class Navigator:
         self.last_exit, self.last_raw = now, t.wheels
         if self.pending:
             raise ValueError("Missed the segment after a possible crossing.")
+        if self.departure_deadline is not None:
+            raise ValueError("Missed the departure code. Stage before the stripe.")
         obs, self.observed = self.observed, None
+        if self.progressive and self.last_fix is None and t.wheels:
+            # A restart can carry old wheel travel into the first exit.
+            # Only a live, correctly oriented 33 can validate that case.
+            left, right = t.wheels
+            mean = (left+right)/2
+            if self.seeking == 0 and 50 <= mean <= 62 and abs(left-right) <= 3:
+                self.seeking, self.index = 1, 0
+                self.departure_deadline = now + .45
+                return None
+            # A partial approach and an entire 33 may both be unread.
+            # Require the mapped tile after 33 before any further exit.
+            if (self.seeking == 1 and self.index == 1 and self.last_boundary is None
+                    and .25 <= elapsed <= .55 and 18 <= mean <= 26 and abs(left-right) <= 3):
+                self.last_boundary = now
+                self.seeking = 2
+                self.departure_deadline = now + .55
+                return None
         # The first exit may represent only the part of the tile after the
         # parked reader. Do not use it to score or estimate tile length.
         if self.index is None:
@@ -531,7 +568,7 @@ class Navigator:
                     # fresh 33 still has to establish the unscored departure.
                     self.approaching = (w.APPROACH, None)
                     return None
-                if abs(left-right) <= 3 and 1 <= (left+right)/2 <= 26:
+                if abs(left-right) <= 3 and 1 <= (left+right)/2 <= (29 if self.progressive else 26):
                     if self.circuit:
                         self.index = 1
                     else:

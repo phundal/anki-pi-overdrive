@@ -175,7 +175,7 @@ class Calibration(Race):
         self.change("Sampling", "Autonomous calibration in progress. Watch the cars.")
         for q in cars:
             d = q.drive
-            course = self.driving_course(d) if self.progressive else Navigator(self.track, staged=True)
+            course = self.driving_course(d, progressive=True) if self.progressive else Navigator(self.track, staged=True)
             self.entries[q.number] = Entry(course)
             self.last_line[q.number] = self.since
             self.marks[q.number] = []
@@ -301,6 +301,8 @@ class Calibration(Race):
 
     def _check_time(self, p, now):
         entry = self.entries[p.number]
+        if entry.course.departure_deadline is not None and now > entry.course.departure_deadline:
+            raise ValueError("Missed the departure code. Stage before the stripe.")
         if entry.course.confirmation_expired(now):
             raise ValueError("Missed the deadline for optical 33 after the approach.")
         if now - self.since >= MAX_SECONDS or now - self.last_line[p.number] >= LAP_TIMEOUT:

@@ -125,6 +125,7 @@ class Replay:
                 else:
                     self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling", "Racing"),
                                          park=self.phase == "Formation", curve_samples=self.curve_samples,
+                                         progressive=bool(self.trials[-1].ceiling),
                                          high_speed=bool(self.trials[-1].ceiling) or self.phase in ("Countdown", "Racing"))
             self.curve_samples = []
             return
