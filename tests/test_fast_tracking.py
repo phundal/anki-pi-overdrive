@@ -153,6 +153,66 @@ class FastTrackingTests(unittest.TestCase):
             with self.subTest(codes=codes, elapsed=elapsed), self.assertRaises(ValueError):
                 approach(codes, elapsed)
 
+    def fast_right(self, *, optical=1199, turn=(57, 39), elapsed=.388482,
+                   history=3, age=.06, reply=None, lane=1):
+        # Big Bang's first bend after the three codes on straight 36.
+        route = (33, 36, 18, 18, 39, 40, 17, 20, 34)
+        circuit = Circuit(tuple(Section(s.piece, "R" if s.kind == "L" else s.kind)
+                                for s in make_map(route).sections))
+        nav = Navigator(circuit, staged=True, high_speed=True,
+                        curve_samples=[[2, 2, 52, 43]] * (history-1))
+        initial = [(at, wheels(52, 43) if frame == boundary(18) else frame)
+                   for at, frame in sequence(route)]
+        run(nav, initial + [(9., code(33, speed=optical))])
+        frames = [(9.06, boundary(33))]
+        for i in range(3):
+            fix = bytearray(code(36, lane=lane if i == 2 else 1, speed=optical))
+            fix[2] += i
+            frames.append((9.18+i*.13, fix))
+        frames.append((9.44+age, boundary(36)))
+        if reply is not None:
+            frames.append((9.5+age, w.packet(0x36, bytes(4) + reply.to_bytes(2, "little"))))
+        frames.append((9.44+age+elapsed, wheels(*turn)))
+        self.assertEqual(run(nav, frames), [])
+        return nav
+
+    def test_1200_curve_needs_a_matched_lap_and_stripe_before_scoring(self):
+        nav = self.fast_right()
+        self.assertEqual(nav.fast.speed_curves, {2:1236})
+        self.assertTrue(nav.fast.provisional_curve)
+        before = nav.fast.curves.snapshot()
+        tail = [(10.29, wheels(51, 42)), (10.45, code(39, speed=1200)),
+                (10.75, boundary(39)), (10.9, code(40, speed=1200)), (11.21, boundary(40)),
+                (11.61, wheels(53, 42)), (12.01, wheels(52, 41)),
+                (12.22, code(34, speed=1200)), (12.28, boundary(34))]
+        self.assertEqual(run(nav, tail), [])
+        self.assertTrue(nav.needs_stripe)
+        lap, = run(nav, [(12.4, code(33, speed=1200))])
+        self.assertEqual((lap.missed, lap.evidence), (4, "mapped wheels + stripe"))
+        self.assertEqual(nav.fast.curves.snapshot(), before)
+        self.assertFalse(nav.fast.speed_curves)
+        # No stacking with a missing approach or a mismatched ordinary turn.
+        with self.assertRaisesRegex(ValueError, "Missed the approach code"):
+            run(self.fast_right(), tail[:-2] + [tail[-1]])
+        with self.assertRaises(ValueError):
+            run(self.fast_right(), [(10.29, wheels(57, 46))] + tail[1:])
+
+    def test_wider_turns_require_matching_speed_history_and_direction(self):
+        nav = self.fast_right(optical=1100, turn=(56, 39), elapsed=.43)
+        self.assertEqual(nav.fast.speed_curves, {2:1105})
+        for kwargs in (dict(optical=1049, turn=(56, 39), elapsed=.45),
+                       dict(optical=1149), dict(reply=1080), dict(elapsed=.44),
+                       dict(elapsed=.33), dict(age=.7), dict(lane=2), dict(history=2),
+                       dict(turn=(39, 57)), dict(turn=(58, 39)), dict(turn=(59, 41)),
+                       dict(turn=(54, 36))):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Ambiguous"):
+                self.fast_right(**kwargs)
+
+    def test_fast_left_turn_uses_the_same_speed_limits(self):
+        nav = self.big_bang(seed=[[2, 2, 38, 47]])
+        self.assertEqual(self.big_bang_turn(nav, speed=1200, optical=1210, elapsed=.35, turn=(33, 51)), [])
+        self.assertEqual(nav.fast.speed_curves, {2:1200})
+
     def silent_return(self, *, third=2, approach=(34, 34), turn=(37, 49)):
         middle = bytearray(code(40, speed=886))
         middle[2] += 1

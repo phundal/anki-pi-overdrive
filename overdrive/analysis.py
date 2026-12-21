@@ -207,7 +207,7 @@ def write_analysis(directory, sessions, report):
                                   "interrupted_target_mm_s fixes first_piece boundaries "
                                   "first_left_cm first_right_cm live_laps replay_laps mixed_laps marks result").split())
         sections = csv.DictWriter(sf, common + ("at_s slot expected piece geometry fixes lane optical_mm raw_lane "
-                                  "location flags speed_mm_s left_cm right_cm first_exit error").split())
+                                  "location flags speed_mm_s left_cm right_cm curve_mm_s first_exit error").split())
         laps = csv.DictWriter(lf, common + ("lap line_s interval_s evidence confirmation_ms "
                               "median_mm_s peak_mm_s fixes max_gap_s "
                               "start_lane lane min_offset_mm max_offset_mm "

@@ -160,6 +160,8 @@ class Replay:
                     # Keep the raw wheel columns, but show the mapped geometry
                     # accepted by the live detector for a provisional exit.
                     sample["geometry"] = expected.kind
+                    if sample["slot"] in self.run.fast.speed_curves:
+                        sample["curve_mm_s"] = self.run.fast.speed_curves[sample["slot"]]
                 if cross:
                     if trial.ceiling and cross.mixed_lane:
                         trial.mixed_lines.append(cross.at)

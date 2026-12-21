@@ -40,6 +40,8 @@ At high speed the car can miss printed curve codes. A lap labeled **mapped wheel
 
 Trackside learns each curve separately by vehicle, firmware, layout and lane. Keep the same lane across runs for the most useful comparison. The first laps build a reference automatically. Only directly confirmed laps contribute measured turns. High-speed recoveries and partial laps never train the detector. Older profiles without curve data still work. New progressive tests store the measurements in `curves_cm` alongside each qualifying lap. The four numbers in each sample are lane (1–4), map slot, left wheel travel and right wheel travel in centimetres.
 
+The [speed-dependent curve check](../REFERENCES.md#scoring) allows a larger difference between wheels when measured speed reaches 1,050 mm/s and average travel still matches earlier laps. A populated `curve_mm_s` in `sections.csv` shows the wheel-based speed for a turn accepted by this check. The lap still needs optical confirmation at both 34 and 33.
+
 After stopping, Trackside saves attempts locally in `.trackside/hardware-performance.json` or `.trackside/simulator-performance.json`. It separates vehicles by their full device ID on this Mac, including cars with identical names. Each run records the layout, firmware, starting battery reading when available, ceiling, completed steps, stop reason and any incomplete step. Each step includes requested and written targets, median and peak reported speeds, position count, longest gap, lane and elapsed time. A completed step also records the crossing evidence and missed sections. The profile summary only uses matching layouts. Changing tracks or stopping early preserves earlier results.
 
 ## Multiple vehicles

@@ -193,6 +193,24 @@ class CurveHistory:
         return (abs(left-a) <= limit and abs(right-b) <= limit
                 and abs(left+right-total) <= 4 and abs(left-right) <= abs(a-b)+7)
 
+    def matches_at_speed(self, lane, index, wheels, reference, speed):
+        """Bound extra wheel separation without widening the centre path."""
+        readings = self.by_slot.get((lane, index), ())
+        if speed < 1050 or len(readings) < 3:
+            return False
+        left, right = wheels
+        # At higher speeds the outer wheel can travel farther and the
+        # inner less. Require agreement with both the live lap and history.
+        limit = 18 if speed >= 1150 else 17
+        if abs(left-right) > limit:
+            return False
+        a, b = reference
+        return (abs(left+right-a-b) <= 4
+                and abs(left+right-median(l+r for l, r in readings)) <= 4
+                and abs(left-a) <= 6 and abs(right-b) <= 6
+                and abs(left-median(l for l, _ in readings)) <= 6
+                and abs(right-median(r for _, r in readings)) <= 6)
+
 
 class LapReference:
     """Corroborate missed curve IDs against this car's earlier optical lap."""
@@ -212,6 +230,7 @@ class LapReference:
         self.exits = {}
         self.paired_straight = False
         self.provisional_curve = False
+        self.speed_curves = {}
         self.confirming = False
         self.lane = None
 
@@ -255,7 +274,7 @@ class LapReference:
 
     def matches_fast_curve(self, index, t, elapsed):
         left, right = t.wheels
-        if (not self.reference or not 14 <= abs(left-right) <= 16
+        if (not self.reference or not 14 <= abs(left-right) <= 18
                 or not self.exits.get(0, (None, False))[1]
                 or self.sections[index].kind != ("L" if left < right else "R")
                 or self.lane is None or self.pending_lane or t.tracked_lane != self.lane or not t.on_track
@@ -267,10 +286,20 @@ class LapReference:
             return True
         # A speed reply during acceleration can lag behind the last optical
         # fix. Require independent support from travel between two boundaries.
-        if (not elapsed or self.optical_speed < 750 or (t.measured or 0) < 750
-                or abs(left-a) > 4 or abs(right-b) > 4):
+        if not elapsed or self.optical_speed < 750 or (t.measured or 0) < 750:
             return False
         speed = 5 * (left+right) / elapsed  # mean wheel cm to mm/s
+        # Use actual travel and a fresh optical fix, never the target speed.
+        # Record exactly which slot passed the tighter centre-path check so
+        # the finish check can retain its 4 cm per-wheel rule everywhere else.
+        slowest = min(speed, self.optical_speed, t.measured)
+        if (not self.mixed_lane and t.last_transition - t.last_position <= 1.
+                and max(speed, self.optical_speed, t.measured) <= 1.12 * slowest
+                and self.curves.matches_at_speed(self.lane+1, index, t.wheels, (a, b), slowest)):
+            self.speed_curves[index] = round(speed)
+            return True
+        if abs(left-right) > 16 or abs(left-a) > 4 or abs(right-b) > 4:
+            return False
         # A single optical sample can dip below 800. Require a full
         # straight, close speed agreement and independent wheel speed.
         if self.optical_speed < 800 and not (
@@ -310,7 +339,8 @@ class LapReference:
         missed = consecutive = 0
         for i in range(1, len(self.sections)):
             wheels, seen = self.exits[i]
-            if any(abs(a-b) > 4 for a, b in zip(wheels, self.expected_wheels(i))):
+            if i not in self.speed_curves and any(
+                    abs(a-b) > 4 for a, b in zip(wheels, self.expected_wheels(i))):
                 return False
             if seen or self.sections[i].kind == "A":
                 consecutive = 0
@@ -335,6 +365,7 @@ class LapReference:
         self.offset = None
         self.mixed_lane = self.pending_lane = False
         self.exits.clear()
+        self.speed_curves.clear()
         self.straight_codes = 0
         self.confirming = self.provisional_curve = self.paired_straight = False
         self.lane = None
@@ -532,6 +563,8 @@ class Navigator:
                 if self.sparse or skew or self.fast.provisional_curve:
                     self.fast.confirming = self.fast.can_confirm(t)
                     if self.fast.provisional_curve and not self.needs_stripe:
+                        if not obs:
+                            raise ValueError("Missed the approach code (34) after a marginal curve.")
                         raise ValueError("Insufficient evidence after a marginal curve.")
         if self.needs_stripe:
             kind = "A"

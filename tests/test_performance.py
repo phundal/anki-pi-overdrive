@@ -257,6 +257,36 @@ class SpeedTests(unittest.TestCase):
         cold, = self.log.replay(self.root/"cold.csv").values()
         self.assertEqual(len(cold.trials[-1].passes), 1)
 
+    def test_1200_speed_curve_is_replayed_and_exported_without_training(self):
+        self.start(1200)
+        for _ in range(11):
+            self.lap()
+        self.assertEqual(self.d.target, 1200)
+        self.written()
+        self.frame(code(33, speed=1200) + boundary(33))
+        self.now += .16
+        self.frame(wire.packet(0x29, bytes(14) + bytes((34, 52))))
+        for piece in SIX[2:]:
+            fix = code(piece, speed=1200)
+            if piece == 40:
+                second = bytearray(fix)
+                second[2] += 1
+                fix += second
+            self.frame(fix + boundary(piece))
+        self.assertTrue(self.d.armed)
+        self.assertEqual(len(self.r.test.rows), 11)
+        self.frame(code(33, speed=1200))
+        profile = self.save()
+        self.assertEqual(profile["result"], "Speed ceiling reached")
+        self.assertNotIn("curves_cm", profile["laps"][-1])
+        sessions = self.log.replay(self.root/"speed-curve.csv")
+        replay, = sessions.values()
+        self.assertIn("Live 12 · replay 12", replay.summary())
+        out = write_analysis(self.root/"exports", sessions, replay.summary())
+        with (out/"sections.csv").open() as f:
+            curve, = [row for row in csv.DictReader(f) if row["curve_mm_s"]]
+        self.assertEqual((curve["target_mm_s"], curve["slot"], curve["curve_mm_s"]), ("1200", "1", "1194"))
+
     def test_no_promotion_without_writer_or_on_nonadjacent_jump(self):
         self.start()
         self.lap(write=False)
