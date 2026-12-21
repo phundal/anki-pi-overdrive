@@ -11,6 +11,7 @@ from time import monotonic
 from pathlib import Path
 
 from . import discovery, simulator
+from .calibration import DEFAULT_LAPS, DEFAULT_SPEED, MAX_LAPS, MIN_SPEED, MAX_SPEED
 from .console import Console
 from .session import Recorder, summarize
 
@@ -68,23 +69,21 @@ async def window(console, fullscreen=False, display=0):
                     running = False
                     break
                 inputs.event(event)
-                hit = None
-                if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-                    hit = view.hit(event.pos, viewport)
+                hit = inputs.pointer(event, view, viewport)
                 if hit == "tv" or (event.type == pg.KEYDOWN and event.key == pg.K_f):
                     console.stop_all("Display changed. Re-arm when ready.")
                     fullscreen = not fullscreen
                     screen = open_screen()
-                elif hit == "scan":
-                    console.scan()
-                elif hit == "stop":
-                    console.stop_all()
-                elif isinstance(hit, tuple):
-                    action, index = hit
-                    if action == "focus":
-                        console.focus = console.players[index]
-                    elif not console.focus.drive and index < len(console.cars):
-                        console.focus.cursor = index
+                elif hit in ("calibrate", "switch_source"):
+                    # Start a separate recorder so a simulation never ends
+                    # up in a hardware CSV. No mode changes during motion.
+                    if console.calibrate and console.race.phase != "Lobby":
+                        continue
+                    if console.scanner or any(p.drive and (not console.demo or p.drive.armed
+                                                          or p.drive.need_stop) for p in console.players):
+                        console.tell("Stop and release vehicles before switching modes.", True)
+                    else:
+                        return hit
 
             if not running:
                 break
@@ -140,7 +139,7 @@ def main():
     modes.add_argument("--race", action="store_true", help="run an automatic formation lap and line start")
     modes.add_argument("--calibrate", action="store_true", help="supervised fixed-speed runs with observer marks")
     parser.add_argument("--speed", type=int, help="calibration speed in mm/s (200–300, default 300)")
-    parser.add_argument("--laps", type=int, default=5, help="race or calibration lap target (default 5)")
+    parser.add_argument("--laps", type=int, default=DEFAULT_LAPS, help="race or calibration lap target (default 5)")
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")
     parser.add_argument("--log", type=Path, help="new CSV file for a drive test (default for live tests: logs/)")
     parser.add_argument("--report", type=Path, help="summarize a saved drive test without using Bluetooth")
@@ -153,7 +152,7 @@ def main():
         parser.error("Output options need --report and a Trackside CSV.")
     if args.speed is not None and not args.calibrate:
         parser.error("--speed applies to --calibrate only.")
-    if args.calibrate and (args.laps > 20 or args.speed is not None and not 200 <= args.speed <= 300):
+    if args.calibrate and (args.laps > MAX_LAPS or args.speed is not None and not MIN_SPEED <= args.speed <= MAX_SPEED):
         parser.error("Use 1–20 laps and 200–300 mm/s to calibrate.")
     if args.laps < 1:
         parser.error("Choose at least one scored lap.")
@@ -163,16 +162,25 @@ def main():
             return report(args.report, args.analysis_output, args.map_output)
         if args.scan:
             return asyncio.run(list_vehicles(args.demo))
-        context = Recorder(args.log, args.demo) if args.log or not args.demo or args.calibrate else nullcontext()
-        with context as trace:
-            console = Console(args.demo, trace, pads_only=args.pads_only, race=args.race, laps=args.laps,
-                              calibrate=args.calibrate, speed=args.speed or 300)
-            status = asyncio.run(window(console, args.fullscreen, args.display))
-        if args.calibrate:
-            if trace.failed:
-                print("Recording was interrupted. Treat the exported data as incomplete.", file=sys.stderr)
-            report(trace.path, trace.path.with_name(trace.path.stem + "-analysis"))
-        return status
+        while True:
+            context = Recorder(args.log, args.demo) if args.log or not args.demo or args.calibrate else nullcontext()
+            with context as trace:
+                console = Console(args.demo, trace, pads_only=args.pads_only, race=args.race, laps=args.laps,
+                                  calibrate=args.calibrate, speed=args.speed or DEFAULT_SPEED)
+                status = asyncio.run(window(console, args.fullscreen, args.display))
+            if args.calibrate:
+                if trace.failed:
+                    print("Recording was interrupted. Treat the exported data as incomplete.", file=sys.stderr)
+                report(trace.path, trace.path.with_name(trace.path.stem + "-analysis"))
+            if status not in ("calibrate", "switch_source"):
+                return status
+            if status == "switch_source":
+                args.demo = not args.demo
+                args.speed, args.laps = console.race.speed, console.race.laps
+            else:
+                args.laps = DEFAULT_LAPS
+            args.calibrate = True
+            args.log = None
     except KeyboardInterrupt:
         return 130
     except Exception as exc:

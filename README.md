@@ -17,14 +17,17 @@ The screenshot shows illustrative vehicles and readings. Your garage is populate
 
 ## Collect calibration data
 
-**Calibrate.command** runs one to four vehicles at a fixed speed while you watch the track. The Mac keyboard is sufficient. Opening the app or connecting a vehicle leaves the motors disarmed. The default is five detected laps per vehicle at 300 mm/s. Try `./Calibrate.command --demo --laps 3 --speed 250` for a simulated trial without Bluetooth.
+Double-click **Calibrate.command**, or click **Calibrate** in Drive test before connecting vehicles. Choose **Try demo** to practice without Bluetooth. The **Real cars** button returns to hardware mode. Changing between simulation and real cars starts a separate recording.
+
+![Calibration settings for simulated Big Bang](docs/calibration-settings.png)
+
+1. Set **Laps per car** (1–20) and **Speed** (200–300 mm/s). Drag the sliders or use the − and + buttons for single steps. **Restore defaults** selects five laps at 300 mm/s.
+2. Place one car before the stripe. Click **Find cars**, select it in the garage and click **Connect P1**. Confirm its lights. Connecting leaves the motors disarmed.
+3. Click **Review run**. Check the settings, vehicles and starting positions. **Back** lets you edit them. Clear the track. **Start run** sends the movement request to every connected car. The first complete solo circuit maps the track and counts toward the target.
+4. Click **Mark P1** or tap **1** each time the car returns to the stripe. Skip the initial departure. Your observations are independent of the detector.
+5. Each vehicle receives a stop request at its target. **Stop** or **Space** requests a stop for everyone. Verify a physical stop before touching a car. **New test** keeps your settings for another trial. Close the window or press **Esc** to export the report.
 
 ![Simulated Big Bang on a three-lap calibration run](docs/calibration.png)
-
-1. Put one car on the start straight before the stripe, facing the normal direction. In hardware mode press **S** to discover vehicles. Use **Up / Down** to select the car and **Return** to connect. Check its lights and wait for Ready.
-2. Press **C** to review the test. **Return starts all connected vehicles.** Stay clear and keep watching them. The first complete solo circuit builds the map and counts toward the test target. No controller input is needed for throttle or steering.
-3. Tap **1** as P1 physically returns to the stripe each lap. Skip the initial departure. Watch the car when marking. The observer count stays separate from Trackside's detections.
-4. Each vehicle receives a stop request once its target is confirmed, possibly beyond the stripe. **Space stops all vehicles at any time.** Wait for a physical stop before reaching onto the track. Press **Esc** to quit and generate the report in `logs/`.
 
 The [calibration guide](docs/CALIBRATION.md) covers multiple cars, controller buttons, timing limits, repeatable trials and interpreting the exported data.
 

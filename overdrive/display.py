@@ -147,6 +147,7 @@ class Display:
         self.distance = 0.0
         self.previous = monotonic()
         self.buttons = []
+        self.sliders = {}
 
     def button(self, caption, x, y, w, action, color=SUB, ink=TEXT):
         self.buttons.append((pg.Rect(x, y, w, 40), action))
@@ -172,8 +173,10 @@ class Display:
             pg.draw.circle(s, DIM, (162,323), 4)
             title = "Scanning…" if console.scanner else "No vehicles yet"
             text(s, title, 65, 428, 23, TEXT, "bold")
-            text(s, "Wake a vehicle and press S", 65, 469, 19, MUTED)
-            text(s, "to scan for it nearby.", 65, 496, 19, MUTED)
+            text(s, "Wake a vehicle and click" if console.calibrate else "Wake a vehicle and press S",
+                 65, 469, 19, MUTED)
+            text(s, "Find cars to scan nearby." if console.calibrate else "to scan for it nearby.",
+                 65, 496, 19, MUTED)
             return
         start = max(0, min(player.cursor-5, len(console.cars)-11))
         for row, car in enumerate(console.cars[start:start+11]):
@@ -197,6 +200,13 @@ class Display:
 
     def details(self, c, p, now):
         s = self.canvas
+        if c.calibrate and c.race.phase in ("Lobby", "Test setup", "Scan setup"):
+            from .calibration_view import lobby, review
+            if c.race.phase == "Lobby":
+                lobby(self, c, p)
+            else:
+                review(self, c)
+            return
         if c.race and (c.race.phase in ("Scanning", "Sampling") or c.race.track):
             from .map_view import race_panel
             race_panel(s, c, now)
@@ -212,18 +222,13 @@ class Display:
             self.distance += min(0.1, now-self.previous) * measured * .46
         self.previous = now
         tag(s, f"PLAYER {p.number}   /   " + ("TRUCK" if car and car.truck else "CAR" if car else "SETUP"), 440, 125, accent)
-        text(s, car.name if car else ("Calibration" if c.calibrate else "Drive test"),
+        text(s, car.name if car else "Drive test",
              438, 151, 38, TEXT, "bold", limit=365)
         if not car:
             lines = ["1    Connect a PS4 controller by USB.",
                      "2    Scan with S or Triangle.",
                      "3    Choose a vehicle with the D-pad.",
                      "4    Press Cross to connect."]
-            if c.calibrate:
-                lines = ["1    Wake one vehicle and press S.",
-                         "2    Select with Up / Down.",
-                         "3    Press Enter to connect.",
-                         "4    Press C to set up a test."]
             for n, line in enumerate(lines):
                 text(s, line, 442, 238+n*46, 20, MUTED)
         else:
@@ -235,13 +240,9 @@ class Display:
                          78, TEXT, "big", limit=200)
             tag(s, "MM/S", 447+width, 283)
             target = d.target if d else 0
-            if c.calibrate:
-                tag(s, f"PLAN   {c.race.laps} LAPS   /   {c.race.speed} MM/S", 440, 333, MINT)
-                text(s, "Fixed speed   ·   No lane changes", 440, 369, 19, MUTED)
-            else:
-                tag(s, f"TARGET  {target} / {MAX_SPEED}", 440, 325)
-                gauge(s, 440, 365, "R2  GAS", p.gas, accent)
-                gauge(s, 633, 365, "L2  BRAKE", p.brake, RED)
+            tag(s, f"TARGET  {target} / {MAX_SPEED}", 440, 325)
+            gauge(s, 440, 365, "R2  GAS", p.gas, accent)
+            gauge(s, 633, 365, "L2  BRAKE", p.brake, RED)
         box(s, 440, 429, 352, 1, BORDER, 0)
         for x, label, value in [
             (440,"FIRMWARE", str(t.firmware) if t and t.firmware else "—"),
@@ -286,15 +287,21 @@ class Display:
         s = self.canvas
         s.fill(BG)
         self.buttons.clear()
+        self.sliders.clear()
         emblem(s)
         text(s, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
         if c.calibrate:
-            tag(s, f" /  CALIBRATION   ·   {c.race.phase.upper()}   /   {c.race.speed} MM/S", 267, 31, MINT)
+            if c.race.phase == "Lobby":
+                tag(s, " /  CALIBRATION", 267, 31, MINT)
+                self.button("Real cars" if c.demo else "Try demo", 615, 21, 106, "switch_source")
+            else:
+                tag(s, f" /  CALIBRATION   ·   {c.race.phase.upper()}   /   {c.race.speed} MM/S", 267, 31, MINT)
         elif c.race:
             tag(s, f" /  {c.race.phase.upper()}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
                 267, 31, MINT)
         else:
             tag(s, " /  DRIVE TEST", 267, 31)
+            self.button("Calibrate", 615, 21, 106, "calibrate", SUB, MINT)
         badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
         pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
         tag(s, badge, 762, 33, AMBER if c.demo else MINT)
@@ -335,7 +342,21 @@ class Display:
         else:
             hint = ("Select with Up / Down and press Enter to connect." if p.pad == "Keyboard"
                     else "Choose a vehicle with Up / Down and press Cross to connect.")
-        text(s, hint, 52, 686, 20, AMBER if warn else TEXT, "bold", limit=1175)
+        if c.calibrate and not warn and c.race.phase == "Lobby" and not c.scanner:
+            if not c.cars:
+                hint = "Choose your settings, then click Find cars to discover nearby vehicles."
+            elif not d:
+                hint = f"Choose a car from the garage and click Connect P{p.number}."
+        hint_width = 1175
+        if c.calibrate:
+            from .calibration_view import control
+            if c.race.phase == "Complete":
+                control(self, "New test", 903, 677, 155, "back", MINT, BG)
+                hint_width = 830
+            if c.race.phase in ("Sampling", "Complete") and p.number in c.race.entries:
+                control(self, f"Mark P{p.number}", 1072, 677, 160, "mark", MINT, BG, enabled=c.race.can_mark(p))
+                hint_width = min(hint_width, 1000)
+        text(s, hint, 52, 686, 20, AMBER if warn else TEXT, "bold", limit=hint_width)
         controls = ("Up  Gas     Down  Brake     Left / Right  Lane     Enter  Connect / arm     Backspace  Release"
                     if p.pad == "Keyboard" else
                     "R2  Gas     L2  Brake     D-pad  Lane     Cross  Connect / arm     Circle  Release     Triangle  Scan")
@@ -346,7 +367,7 @@ class Display:
         if c.calibrate:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all     Esc  End and save"
                         if c.race.phase in ("Sampling", "Complete") else
-                        "1–4  Select slot     Up / Down  Vehicle     Enter  Confirm     C  Set up test     T  Map track     Backspace  Release")
+                        "1–4  Slot     Tab / L1  Setting     Left / Right  Adjust     C  Review     T  Map     Enter  Confirm")
         text(s, controls, 34, 751, 18, MUTED)
         if not c.calibrate or c.race.phase not in ("Sampling", "Complete"):
             text(s, "Esc   Quit", 1246, 751, 18, MUTED, right=True)

@@ -5,6 +5,7 @@ from time import monotonic
 
 import pygame as pg
 from pygame._sdl2 import controller
+from .calibration import LIMITS
 
 ACTIONS = {
     pg.CONTROLLER_BUTTON_A: "confirm",     # DualShock Cross
@@ -22,7 +23,7 @@ KEYS = {
     pg.K_RETURN: "confirm", pg.K_BACKSPACE: "release",
     pg.K_UP: "up", pg.K_DOWN: "down", pg.K_LEFT: "left", pg.K_RIGHT: "right",
 }
-CALIBRATION_KEYS = {pg.K_c: "prepare", pg.K_m: "mark"}
+CALIBRATION_KEYS = {pg.K_c: "prepare", pg.K_m: "mark", pg.K_TAB: "field"}
 SLOTS = (pg.K_1, pg.K_2, pg.K_3, pg.K_4)
 PAD_ERRORS = (pg.error, RuntimeError)
 
@@ -36,6 +37,7 @@ class Inputs:
         self.console = console
         self.pads = {}
         self.active = True
+        self.drag = self.pressed = None
         pg.joystick.init()
         controller.init()
         controller.set_eventstate(True)
@@ -99,14 +101,20 @@ class Inputs:
             self.remove(event.instance_id)
         elif event.type == pg.WINDOWFOCUSLOST:
             self.active = False
+            self.drag = self.pressed = None
             self.console.stop_all("Window inactive. Re-arm when ready.")
         elif event.type == pg.WINDOWFOCUSGAINED:
             self.active = True
+            if (self.console.calibrate and not self.console.race.drivers
+                    and self.console.message.startswith("Window inactive.")):
+                self.console.warning = False
             self.sample()
         elif event.type == pg.CONTROLLERBUTTONDOWN:
             action = ACTIONS.get(event.button)
             if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
                 action = "prepare"
+            if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER:
+                action = "field"
             if self.console.calibrate and action == "confirm":
                 test = self.console.race
                 if test.phase == "Sampling" or (test.phase == "Complete" and monotonic()-test.since < 2):
@@ -134,6 +142,66 @@ class Inputs:
                         c.command(c.focus, action)
             elif self.console.keyboard and event.key in KEYS and self.active:
                 self.console.command(self.console.players[0], KEYS[event.key])
+
+    def pointer(self, event, view, viewport):
+        """Dispatch clicks against the panel that was actually drawn."""
+        if event.type not in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP, pg.MOUSEMOTION):
+            return
+        if event.type != pg.MOUSEMOTION and event.button != 1:
+            return
+        c = self.console
+        hit = view.hit(event.pos, viewport)
+        down = event.type == pg.MOUSEBUTTONDOWN
+        if down and hit == "stop":
+            self.drag = self.pressed = None
+            c.stop_all()
+            return
+        if not self.active:
+            return
+        if down:
+            self.pressed = self.drag = None
+            if isinstance(hit, tuple) and hit[0] == "slider":
+                self.drag = hit[1]
+        if self.drag:
+            rail = view.sliders.get(self.drag)
+            if rail and viewport.width and c.calibrate:
+                x = (event.pos[0] - viewport.x) * view.canvas.get_width() / viewport.width
+                low, high = LIMITS[self.drag]
+                c.race.set_value(self.drag, low + (x-rail.x) * (high-low) / rail.width)
+            if event.type == pg.MOUSEBUTTONUP or not rail:
+                self.drag = None
+            return
+        if event.type == pg.MOUSEBUTTONUP:
+            pressed, self.pressed = self.pressed, None
+            if not pressed or pressed != hit or not c.calibrate:
+                return
+            if hit == "start_run" and c.race.phase == "Test setup":
+                c.command(c.focus, "confirm")
+            elif hit == "start_scan" and c.race.phase == "Scan setup":
+                c.command(c.players[c.race.scout-1], "confirm")
+            return
+        if not down:
+            return
+        if hit in ("tv", "calibrate", "switch_source"):
+            return hit
+        if hit == "scan":
+            c.scan()
+        elif isinstance(hit, tuple):
+            action, value, *rest = hit
+            if action == "focus":
+                c.focus = c.players[value]
+            elif action == "select" and not c.focus.drive and value < len(c.cars):
+                c.focus.cursor = value
+                c.warning = False
+            elif c.calibrate and action in ("field", "step"):
+                c.race.set_value(value, getattr(c.race, value) + (rest[0] if rest else 0))
+        elif c.calibrate:
+            if hit in ("start_run", "start_scan"):
+                self.pressed = hit
+            elif hit == "connect" and c.race.phase == "Lobby" and not c.focus.drive:
+                c.command(c.focus, "confirm")
+            elif hit in ("back", "defaults", "mark", "map", "release", "prepare"):
+                c.command(c.focus, hit)
 
     def close(self):
         for pad, _, _ in self.pads.values():

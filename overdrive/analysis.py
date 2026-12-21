@@ -88,7 +88,8 @@ class Trial:
 
     def summary(self, number):
         a = self.attempt()
-        plan = f"requested {self.target} laps at {self.speed} mm/s" if self.target else "track scan"
+        plan = (f"requested {self.target} lap{'s' if self.target != 1 else ''} at {self.speed} mm/s"
+                if self.target else "track scan")
         lines = [f"Trial {number} · {self.name} · {plan} · started {self.start:.3f}s",
                  f"  {a['fixes']} fixes · {a['boundaries']} boundaries · {a['result']}"]
         if self.target:

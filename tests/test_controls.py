@@ -100,6 +100,104 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             font.cache_clear()
             pg.quit()
 
+    async def test_mouse_only_settings_review_start_and_cancel(self):
+        pg.display.init()
+        pg.font.init()
+        pg.display.set_mode(SIZE)
+        log = []
+        c = Console(True, lambda *row: log.append(row), calibrate=True)
+        controls, view = Inputs(c), Display()
+        # Deliberately offset and scale the TV viewport.
+        screen = pg.Rect(75, 50, 640, 400)
+
+        def point(kind, x, y):
+            pos = (screen.x + x//2, screen.y + y//2)
+            controls.pointer(pg.event.Event(kind, pos=pos, button=1), view, screen)
+
+        def click(action):
+            view.draw(c)
+            rect = next(rect for rect, name in view.buttons if name == action)
+            point(pg.MOUSEBUTTONDOWN, *rect.center)
+            point(pg.MOUSEBUTTONUP, *rect.center)
+
+        try:
+            r = c.race
+            click(("step", "laps", 1))
+            click(("step", "speed", -1))
+            self.assertEqual((r.laps, r.speed), (6, 299))
+            click("defaults")
+            self.assertEqual((r.laps, r.speed), (5, 300))
+            point(pg.MOUSEBUTTONDOWN, 550, 305)
+            point(pg.MOUSEMOTION, 1240, 301)
+            point(pg.MOUSEBUTTONUP, 1240, 301)
+            self.assertEqual(r.laps, 20)
+            click(("slider", "speed"))
+            self.assertEqual(r.speed, 250)
+            click(("select", 10))
+            click("connect")
+            async with asyncio.timeout(3):
+                while not c.focus.drive.ready:
+                    await asyncio.sleep(.01)
+            controls.sample()
+            click("map")
+            self.assertEqual(r.phase, "Scan setup")
+            click("back")
+            click("prepare")
+            d = c.focus.drive
+            self.assertFalse(d.armed)
+            view.draw(c)
+            self.assertFalse(view.sliders)
+            point(pg.MOUSEBUTTONDOWN, 860, 470)
+            point(pg.MOUSEBUTTONUP, 680, 470)
+            self.assertFalse(d.armed)
+            click("back")
+            click(("step", "laps", -1))
+            click("prepare")
+            controls.sample()
+            click("start_run")
+            self.assertEqual(r.phase, "Sampling")
+            self.assertTrue(d.automatic)
+            self.assertEqual(d.target, 250)
+            r.set_value("laps", 1)
+            c.command(c.focus, "right")
+            self.assertEqual((r.laps, r.speed), (19, 250))
+            self.assertIn((d.vehicle.tag, "trial", "19 250"), log)
+            click("mark")
+            self.assertEqual(len(r.marks[1]), 1)
+            click("stop")
+            self.assertEqual(r.phase, "Lobby")
+            self.assertFalse(d.armed)
+            self.assertEqual((r.laps, r.speed), (19, 250))
+        finally:
+            await c.shutdown()
+            controls.close()
+            font.cache_clear()
+            pg.quit()
+
+    def test_settings_keys_and_controller_bounds(self):
+        pg.display.init()
+        pg.display.set_mode(SIZE)
+        c = Console(True, calibrate=True)
+        controls = Inputs(c)
+        try:
+            for key in (pg.K_LEFT, pg.K_TAB, pg.K_LEFT):
+                controls.event(pg.event.Event(pg.KEYDOWN, key=key))
+            self.assertEqual((c.race.laps, c.race.speed), (4, 299))
+            c.race.set_value("speed", 0)
+            c.race.set_value("laps", 0)
+            self.assertEqual((c.race.laps, c.race.speed), (1, 200))
+            c.race.set_value("speed", 999)
+            c.race.set_value("laps", 999)
+            self.assertEqual((c.race.laps, c.race.speed), (20, 300))
+            controls.pads[99] = (None, None, c.focus)
+            for button in (pg.CONTROLLER_BUTTON_LEFTSHOULDER, pg.CONTROLLER_BUTTON_DPAD_LEFT):
+                controls.event(pg.event.Event(pg.CONTROLLERBUTTONDOWN, instance_id=99, button=button))
+            self.assertEqual(c.race.speed, 299)
+        finally:
+            controls.pads.pop(99, None)
+            controls.close()
+            pg.quit()
+
     @unittest.skipUnless(LIBRARY.is_file(), "Virtual pad test uses the macOS pygame wheel")
     async def test_four_virtual_controllers_mixed_fleet_and_hot_unplug(self):
         sdl = ctypes.CDLL(str(LIBRARY))

@@ -8,7 +8,10 @@ from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT
 from .race import Entry, Race
 from .track import Navigator
 
+DEFAULT_LAPS, DEFAULT_SPEED = 5, 300
 MAX_LAPS = 20
+MIN_SPEED, MAX_SPEED = 200, 300
+LIMITS = {"laps": (1, MAX_LAPS), "speed": (MIN_SPEED, MAX_SPEED)}
 MAX_SECONDS = 240
 LAP_TIMEOUT = 45
 BOUNDARY_TIMEOUT = 6
@@ -18,9 +21,10 @@ class Calibration(Race):
     """Use the normal map and lap detector, with independent motion limits."""
     def __init__(self, console, laps, speed):
         super().__init__(console, laps)
-        if not 1 <= laps <= MAX_LAPS or not 200 <= speed <= 300:
+        if not 1 <= laps <= MAX_LAPS or not MIN_SPEED <= speed <= MAX_SPEED:
             raise ValueError("Calibration requires 1–20 laps and 200–300 mm/s.")
         self.speed = speed
+        self.field = "laps"
         self.roster = ()
         self.last_line = {}
         self.finished = {}
@@ -33,6 +37,33 @@ class Calibration(Race):
     @property
     def recording(self):
         return self.c.trace is not None and not getattr(self.c.trace, "failed", False)
+
+    def set_value(self, field, value):
+        if self.phase != "Lobby" or field not in LIMITS:
+            return
+        low, high = LIMITS[field]
+        self.field = field
+        setattr(self, field, max(low, min(high, round(value))))
+
+    def adjust(self, delta):
+        self.set_value(self.field, getattr(self, self.field) + delta)
+
+    def settings(self, action):
+        if self.phase != "Lobby":
+            return
+        if action == "defaults":
+            self.set_value("speed", DEFAULT_SPEED)
+            self.set_value("laps", DEFAULT_LAPS)
+        elif action == "field":
+            self.field = "speed" if self.field == "laps" else "laps"
+        elif action in ("left", "right"):
+            self.adjust(1 if action == "right" else -1)
+
+    def back(self):
+        if self.phase in ("Scan setup", "Test setup", "Complete"):
+            self.reset()
+            self.c.warning = False
+            self.change("Lobby", "Adjust the settings for your next run.")
 
     def reset(self):
         super().reset()
@@ -58,7 +89,7 @@ class Calibration(Race):
             self.c.tell("Connect the test vehicles and wait for them to stop.", True)
             return
         if len(cars) > 1 and not self.track:
-            self.c.tell("Map with one vehicle first. Press T, then Enter with only the scout on track.", True)
+            self.c.tell("Choose Map track with only the scout on the track.", True)
             return
         if not self.recording:
             self.c.tell("Recording unavailable. Check disk space and restart.", True)
@@ -104,13 +135,16 @@ class Calibration(Race):
             d.formation_speed(self.speed)
             d.label = "Calibration"
 
+    def can_mark(self, p):
+        if self.phase not in ("Sampling", "Complete") or p.number not in self.entries:
+            return False
+        return p.number not in self.finished or monotonic() - self.finished[p.number] <= 2
+
     def mark(self, p):
         # Observer input must never change the detector, lap target or speed.
-        if self.phase not in ("Sampling", "Complete") or p.number not in self.entries:
+        if not self.can_mark(p):
             return
         now = monotonic()
-        if now - self.finished.get(p.number, now) > 2:
-            return
         marks = self.marks[p.number]
         if marks and now - marks[-1] < .35:
             return
@@ -220,16 +254,16 @@ class Calibration(Race):
 
     def hint(self, p):
         if self.phase == "Lobby":
-            return "C to set up a test. A solo run learns the route. For multiple cars, map first with T."
+            return "A solo run learns the route. For multiple cars, map the track with one car first."
         if self.phase == "Test setup":
             n = len(self.roster)
             return (f"{n} car{'s' if n != 1 else ''} · {self.laps} lap{'s' if self.laps != 1 else ''} at {self.speed} mm/s. "
-                    "Stage in separate lanes at stripe. Clear track. Enter starts motion.")
+                    "Clear the track. Start run or Return starts motion.")
         if self.phase == "Sampling":
             remaining = max(0, MAX_SECONDS - int(monotonic() - self.since))
             if any(e.course.index is None for e in self.entries.values()):
                 return "Finding start line. Skip this first crossing. Space stops all vehicles."
             return f"Press 1–4 when that car crosses the stripe. Space stops all. Time limit in {remaining}s."
         if self.phase == "Complete":
-            return "Stop requested. Verify all cars are stationary. Enter returns to setup. Esc saves analysis."
+            return "Stop requested. Check all cars are stationary. Esc saves analysis."
         return super().hint(p)

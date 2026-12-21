@@ -180,6 +180,10 @@ class Console:
             self.trace(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
         if action == "stop":
             self.stop_all()
+        elif self.calibrate and action in ("left", "right", "field", "defaults"):
+            self.race.settings(action)
+        elif action == "back" and self.calibrate:
+            self.race.back()
         elif action == "prepare" and self.calibrate:
             self.race.prepare()
         elif action == "mark" and self.calibrate:

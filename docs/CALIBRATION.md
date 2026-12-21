@@ -4,17 +4,17 @@ Use this mode to measure optical dropouts, compare the track layout with the obs
 
 ## Run a repeatable trial
 
-Double-click **Calibrate.command** for five laps at 300 mm/s. Run these commands from the project folder to change the settings. The first command uses simulation. The second opens the Bluetooth console and waits for your input.
+Open **Calibrate.command** or click **Calibrate** in the Drive test toolbar. Click **Try demo** to practice with simulated cars. Click **Real cars** to return to Bluetooth. Release connected hardware before changing modes. Switching starts a new log and clears the vehicle list and map. Your lap and speed settings carry over. Opening the app fresh restores five laps at 300 mm/s.
 
-```sh
-./Calibrate.command --demo --laps 3 --speed 250
-./Calibrate.command --laps 5 --speed 250
-```
+![Calibration controls and a connected simulated vehicle](calibration-settings.png)
 
-1. Press **S** to find awake vehicles. Select a vehicle in P1 with Up / Down. Press Return and check its lights. Place it in a single lane on the approach half of the start straight with room to read code 34 before 33.
-2. Press **C** to review the number of cars, lap target and speed. Confirm the track is clear. **Return sends the movement request.** The first solo run can pick up the stripe from a partial circuit. While the display says **Finding start line**, allow the car to reach the stripe. The partial circuit earns zero laps. The first full lap builds the map. An inconsistent reading can end the test early. The evidence remains in the log.
-3. Tap **1** on each return of P1's nose to the stripe. Use the physical stripe as your reference and skip the initial departure. Try to mark every return. Marks are optional. They cannot steer, stop, advance or correct the detector. They are accepted for two seconds after the final confirmation so you can label the finish.
-4. Wait for the car to stop. Press Return to go back to the lobby. Stage the car again before a repeat. Esc closes the session and exports the analysis. **Space** requests a stop for every vehicle. A vehicle that loses its radio link may keep moving. Verify a physical stop before reaching onto the track.
+1. Use the two sliders or the − and + buttons to set the lap target and speed. For keyboard or controller adjustment, select a setting with **Tab** or **L1** and press Left or Right. The settings apply to all connected vehicles.
+2. Click **Find cars**, select a car in the garage and click **Connect P1**. Check its lights. Place the car in one lane on the approach half of the start straight, leaving room to read code 34 before 33.
+3. Click **Review run**. Use **Back** to edit the settings. Confirm the track is clear. **Start run** sends the movement request. The settings are locked during motion. While the display says **Finding start line**, skip the first crossing. The first full solo lap builds the map. An inconsistent reading can end the test early. The evidence remains in the log.
+4. Click **Mark P1** or press **1** as the car's nose returns to the stripe. Marks are optional and do not affect speed or scoring. The last mark is accepted for two seconds after final confirmation.
+5. Wait for all cars to stop. Click **New test** to change settings or repeat the run. Stage the cars again before a repeat. Close the window or press **Esc** to export the analysis. **Stop** or **Space** requests a stop for all vehicles. A vehicle that loses its radio link may keep moving. Verify a physical stop before reaching onto the track.
+
+The keyboard shortcuts are **S** to find cars, **Up / Down** to choose, **Return** to connect, **C** to review and **Return** again to start.
 
 Each run can request 1–20 laps at 200–300 mm/s. The target uses confirmed laps, so a missed detection may mean additional travel. Trackside also requests a stop after 240 seconds total, 45 seconds without a completed lap, six seconds without a new boundary or two seconds without a position report. Loss of window focus, stale controls, a disconnected assigned controller, a lost vehicle, rejected geometry, shared lanes and recording failure interrupt the test. After an interruption check the track and the log. A fresh setup and confirmation are required.
 
@@ -26,11 +26,11 @@ The first wheel reading can include travel from before a stop. An optical 33 fol
 
 ## Multiple vehicles
 
-Scan for all vehicles upfront. Run a successful solo trial or use **T**, then **Return** with only the selected scout on the track for a separate scan. The scan uses the race scanner's 300 mm/s cruise and 180 mm/s approach, requests a stop at the stripe and records no test lap. Rescan if the layout changes. The map lasts for this session.
+Scan for all vehicles upfront. Run a successful solo trial or click **Map track**, then **Start scan** with only the selected scout on the track for a separate scan. The scan uses the race scanner's 300 mm/s cruise and 180 mm/s approach, requests a stop at the stripe and records no test lap. Rescan if the layout changes. The map lasts for this session.
 
-In the lobby, use **1–4** to choose a slot. Select and connect one vehicle per slot. Place vehicles in distinct lanes at the stripe and allow room for trailers. Calibration holds the current lane and ignores steering and throttle commands. It cannot verify lane separation until each vehicle reports a position. Every connected vehicle joins when you press **C** and **Return**. Each stops independently at its own target.
+In the lobby, click a player card or press **1–4** to choose a slot. Select and connect one vehicle per slot. Place vehicles in distinct lanes at the stripe and allow room for trailers. Calibration holds the current lane and ignores steering and throttle commands. It cannot verify lane separation until each vehicle reports a position. Every connected vehicle joins when you click **Review run** and **Start run**. Each stops independently at its own target.
 
-During the run, **1–4** mark crossings for the corresponding cars. **M** marks the selected vehicle. Use separate observers for simultaneous crossings where possible. Use Backspace to release the selected vehicle in the lobby.
+During the run, **1–4** mark crossings for the corresponding cars. **M** marks the selected vehicle. Use separate observers for simultaneous crossings where possible. Click **Release** or use Backspace to release the selected vehicle in the lobby.
 
 A wired DualShock 4 can also operate its player slot. Press Triangle to discover, D-pad up/down to choose, Cross to connect, Square to prepare a separate scan or R1 to prepare a calibration. Cross confirms movement during setup and records observations during sampling. L2 or Options stops the run. The Mac keyboard remains available.
 
