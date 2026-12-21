@@ -131,6 +131,8 @@ class Inputs:
             return
         elif event.type == pg.CONTROLLERBUTTONDOWN:
             action = ACTIONS.get(event.button)
+            if not self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER:
+                action = "lineup"
             if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
                 action = "prepare"
             if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_LEFTSHOULDER:
@@ -148,6 +150,8 @@ class Inputs:
                 self.console.stop_all()
             elif event.key == pg.K_s:
                 self.console.scan()
+            elif event.key == pg.K_l and self.active and self.console.race and not self.console.calibrate:
+                self.console.command(self.console.focus, "lineup")
             elif self.console.calibrate and self.active:
                 c = self.console
                 if event.key in SLOTS:
@@ -206,6 +210,8 @@ class Inputs:
             return hit
         if hit == "scan":
             c.scan()
+        elif hit in ("lineup", "map") and c.race and not c.calibrate:
+            c.command(c.focus, hit)
         elif isinstance(hit, tuple):
             action, value, *rest = hit
             if action == "focus":

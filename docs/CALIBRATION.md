@@ -4,13 +4,13 @@ Use this mode to measure optical dropouts, compare the track layout with the obs
 
 ## Run a repeatable trial
 
-Open **Trackside.command** and select **Calibration**. Choose **Simulator** to practice or **Real cars** to use Bluetooth. Click **Open calibration**. To switch, return **Home** and choose the other option. Trackside releases vehicles, clears the map and starts a fresh recording when you reopen calibration. Your calibration settings carry over between sessions. Opening the app fresh restores five laps at 300 mm/s.
+Open **Trackside.command** and select **Calibration**. Choose **Simulator** to practice or **Real cars** to use Bluetooth. Click **Open calibration**. To switch, return **Home** and choose the other option. Trackside releases vehicles and starts a fresh recording when you reopen calibration. Real and simulated vehicles have separate saved maps. Your calibration settings carry over between sessions. Opening the app fresh restores five laps at 300 mm/s.
 
 ![Calibration controls and a connected simulated vehicle](calibration-settings.png)
 
 1. Use the two sliders or the − and + buttons to set the lap target and speed. For keyboard or controller adjustment, select a setting with **Tab** or **L1** and press Left or Right. The settings apply to all connected vehicles.
 2. Click **Find cars**, select a car in the garage and click **Connect P1**. Check its lights. Place the car in one lane on the approach half of the start straight, leaving room to read code 34 before 33.
-3. Click **Review run**. Use **Back** to edit the settings. Confirm the track is clear. **Start run** sends the movement request. The settings are locked during motion. While the display says **Finding start line**, skip the first crossing. The first full solo lap builds the map. An inconsistent reading can end the test early. The evidence remains in the log.
+3. Click **Review run**. Use **Back** to edit the settings. Confirm the track is clear. **Start run** sends the movement request. The settings are locked during motion. While the display says **Finding start line**, skip the first crossing. The first full solo lap builds a map if none has been saved. An inconsistent reading can end the test early. The evidence remains in the log.
 4. Click **Mark P1** or press **1** as the car's nose returns to the stripe. Marks are optional and do not affect speed or scoring. The last mark is accepted for two seconds after final confirmation.
 5. Wait for all cars to stop. Click **New test** to change settings or repeat the run. Stage the cars again before a repeat. Click **Home**, press **Esc** or use **Share** to export the analysis. **Stop** or **Space** requests a stop for all vehicles. A vehicle that loses its radio link may keep moving. Verify a physical stop before reaching onto the track.
 
@@ -26,7 +26,7 @@ The first wheel reading can include travel from before a stop. An optical 33 fol
 
 ## Multiple vehicles
 
-Scan for all vehicles upfront. Run a successful solo trial or click **Map track**, then **Start scan** with only the selected scout on the track for a separate scan. The scan uses the race scanner's 300 mm/s cruise and 180 mm/s approach, requests a stop at the stripe and records no test lap. Rescan if the layout changes. The map lasts for this session.
+Scan for all vehicles upfront. Run a successful solo trial or click **Map track**, then **Start scan** with only the selected scout on the track for a separate scan. The scan uses the race scanner's 300 mm/s cruise and 180 mm/s approach, requests a stop at the stripe and records no test lap. Race and Calibration reuse the same map across restarts. Choose **Rescan track** if the layout or direction changes. A failed scan leaves the last verified map in place.
 
 In the lobby, click a player card or press **1–4** to choose a slot. Select and connect one vehicle per slot. Place vehicles in distinct lanes at the stripe and allow room for trailers. Calibration holds the current lane and ignores steering and throttle commands. It cannot verify lane separation until each vehicle reports a position. Every connected vehicle joins when you click **Review run** and **Start run**. Each stops independently at its own target.
 

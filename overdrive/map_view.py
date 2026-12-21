@@ -89,7 +89,8 @@ def draw_map(s, rect, tiles, markers=(), grid=False):
         centered(s, number, (a,b), 13 if grid else 15, BG)
 
 
-def race_panel(s, c, now):
+def race_panel(view, c, now):
+    s = view.canvas
     r = c.race
     scanning = r.phase == "Scanning"
     learning = r.phase == "Sampling" and not r.track
@@ -100,7 +101,9 @@ def race_panel(s, c, now):
     else:
         tiles = course.tiles
     box(s, 413, 98, 835, 419, CARD)
-    tag(s, "LIVE SCAN" if scanning or learning else "TRACK MAP", 440, 121, MINT)
+    lobby = not c.calibrate and r.phase == "Lobby"
+    label = "SHARED TRACK   /   " + r.method.upper() if lobby else "TRACK MAP"
+    tag(s, "LIVE SCAN" if scanning or learning else label, 440, 121, MINT)
     text(s, f"{len(tiles)} PIECES", 1219, 121, 16, MUTED, "mono", right=True)
     markers = []
     if course:
@@ -110,7 +113,7 @@ def race_panel(s, c, now):
                 continue
             t = q.drive.telemetry
             loc = entry.course.marker(t, now)
-            if r.phase in ("Lineup","Countdown") or entry.arrived and r.phase=="Formation":
+            if r.phase in ("Lineup","Countdown") or entry.arrived and r.phase in ("Formation", "Quick lineup"):
                 if entry.lane is None:
                     continue
                 xy = course.point(0, 340/560, (entry.lane-1.5)*.118)
@@ -129,6 +132,18 @@ def race_panel(s, c, now):
     d = p.drive
     t = d.telemetry if d else None
     hue = COLORS[p.number-1]
+    if lobby:
+        from .calibration_view import control
+        tag(s, "RACE START", 1040, 170, MINT)
+        for i, name in enumerate(("Quick Lineup", "Formation Lap")):
+            chosen = name == r.method
+            control(view, name, 1038, 205+54*i, 188, None if chosen else "lineup",
+                    MINT if chosen else SUB, BG if chosen else TEXT, enabled=chosen or not r.entries)
+        tag(s, "LAYOUT CHANGED?", 1040, 355)
+        control(view, "Rescan track", 1038, 387, 188, "map", enabled=bool(
+            d and d.ready and not d.closing and not r.entries))
+        text(s, "Use one scout.", 1040, 448, 17, MUTED)
+        return
     tag(s, f"P{p.number}  /  {r.phase.upper()}", 1040, 170, hue)
     text(s, d.vehicle.name if d else "Choose car", 1040, 199, 21, TEXT, "bold", limit=190)
     if r.phase == "Countdown":
@@ -146,7 +161,7 @@ def race_panel(s, c, now):
             text(s, f"Observer marks   {len(r.marks[p.number])}", 1040, 349, 17, MUTED)
         elif r.phase == "Racing":
             title, detail = f"{e.laps}/{r.laps}", "Laps complete"
-        elif r.phase in ("Formation","Lineup"):
+        elif r.phase in ("Formation","Quick lineup","Lineup"):
             title, detail = e.lane+1 if e.lane is not None else "–", "Grid lane"
         else:
             title, detail = len(tiles), "Tiles scanned"
@@ -159,7 +174,7 @@ def race_panel(s, c, now):
         text(s, "–" if speed is None else speed, 1040, 389, 28, TEXT, "bold")
         tag(s, "MM/S", 1129, 399)
         tag(s, f"{t.reports} FIXES", 1040, 441, MUTED)
-    if any(m[2] for m in markers) and r.phase in ("Racing","Formation","Sampling"):
+    if any(m[2] for m in markers) and r.phase in ("Racing","Formation","Quick lineup","Sampling"):
         tag(s, "GRAY = LAST KNOWN", 1040, 470, AMBER)
     elif p.number in r.entries and r.entries[p.number].recovered:
         tag(s, f"{r.entries[p.number].recovered} RECOVERED", 1040, 470, AMBER)

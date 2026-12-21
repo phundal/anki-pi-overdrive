@@ -123,6 +123,8 @@ async def window(console=None, fullscreen=False, display=0, *, options=None):
         finally:
             if current.calibrate:
                 menu.cal_laps, menu.speed = current.race.laps, current.race.speed
+            elif current.race:
+                menu.quick = current.race.quick
             await current.shutdown()
             inputs.bind(None)
 
@@ -149,7 +151,8 @@ async def window(console=None, fullscreen=False, display=0, *, options=None):
                 log_path = None
                 current = Console(menu.demo, trace, pads_only=menu.pads_only, race=menu.mode == "race",
                                   laps=menu.cal_laps if calibrate else menu.laps,
-                                  calibrate=calibrate, speed=menu.speed)
+                                  calibrate=calibrate, speed=menu.speed, quick=menu.quick,
+                                  storage=Path(".trackside"))
                 status = await drive(current)
             if trace.failed:
                 menu.warning = "Recording was interrupted. Treat the saved data as incomplete."
@@ -195,7 +198,7 @@ def main():
     parser.add_argument("--pads-only", action="store_true", help="free P1 for a controller in demo mode")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--drive", action="store_true", help="open free drive directly")
-    modes.add_argument("--race", action="store_true", help="run an automatic formation lap and line start")
+    modes.add_argument("--race", action="store_true", help="open the race lobby with Quick Lineup")
     modes.add_argument("--calibrate", action="store_true", help="supervised fixed-speed runs with observer marks")
     parser.add_argument("--speed", type=int, help="calibration speed in mm/s (200–300, default 300)")
     parser.add_argument("--laps", type=int, default=DEFAULT_LAPS, help="race or calibration lap target (default 5)")

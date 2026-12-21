@@ -19,6 +19,7 @@ from overdrive.inputs import Inputs
 from overdrive.menu import Menu
 from overdrive.reports import Reports
 from overdrive.session import Recorder
+from tests.test_mapping import make_map
 
 
 class MenuTests(unittest.TestCase):
@@ -79,6 +80,28 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(press(pg.CONTROLLER_BUTTON_A), "open")
         self.assertEqual(self.menu.event(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE),
                                          self.view, self.view.canvas.get_rect()), "quit")
+
+    def test_race_start_selector_in_setup_and_lobby(self):
+        self.menu.draw(self.view, 0)
+        target = next(r for r,a in self.view.buttons if a == ("lineup", 1))
+        viewport = self.view.canvas.get_rect()
+        self.menu.event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=target.center),
+                        self.view, viewport)
+        self.assertFalse(self.menu.quick)
+        c = Console(True, race=True, quick=self.menu.quick)
+        c.race.track = make_map()
+        controls = Inputs(c)
+        try:
+            self.view.draw(c)
+            switch = next(r for r,a in self.view.buttons if a == "lineup")
+            controls.pointer(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=switch.center),
+                             self.view, viewport)
+            self.assertTrue(c.race.quick)
+            controls.event(pg.event.Event(pg.KEYDOWN, key=pg.K_l))
+            self.assertFalse(c.race.quick)
+            self.assertEqual(c.race.track, make_map())
+        finally:
+            controls.close()
 
     def test_controller_stays_open_across_modes(self):
         controls = Inputs(None)
@@ -176,11 +199,12 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             await until(lambda: menu.reports)
             self.assertIn("Dynamo", " ".join(menu.reports.lines))
             keys(pg.K_ESCAPE, pg.K_DOWN, pg.K_RETURN, pg.K_LEFT, pg.K_RETURN, pg.K_LEFT,
-                 pg.K_RETURN, pg.K_RETURN)
+                 pg.K_RETURN, pg.K_RETURN, pg.K_RETURN)
             await until(lambda: len(sessions) == 2)
             race = sessions[1]
             self.assertFalse(race.demo)
             self.assertEqual(race.race.laps, 4)
+            self.assertTrue(race.race.quick)
             self.assertIsNone(race.scanner)
             self.assertFalse(any(p.drive for p in race.players))
             self.assertIs(pg.display.get_surface(), screen)

@@ -33,6 +33,8 @@ The initial filters below reflect a single test oval and vehicle. They require f
 | Ordinary straight | 50–62 | 0–3 |
 | Quarter turn | 29–58 | 5–13 |
 
+Guardian reported 37/41 cm at two verified left turns that also read 37/42 cm. When following a mapped curve, Trackside accepts a 4 cm difference within the curve travel range only when the optical ID, orientation and turn direction agree with that mapped section. An initial scan still requires the original thresholds.
+
 A scan anchors at 33 or an observed 34 followed by the short departure. The scanner can discard an initial partial circuit while looking for the stripe. The first exit may be short or include distance from before arming. A full straight (50–62 cm with up to 3 cm wheel difference) is accepted as a departure only at the very first exit with optical 33. Thereafter a scan requires regular tile IDs and matching wheel geometry. One transition advances one slot. Identical neighboring IDs stay distinct, and repeated optical fixes do not advance the slot. Each tile occupies a square cell. Reject overlap, an unsupported code, conflicting geometry or a return that fails to close at the original connector and heading. The display orientation is relative to the stripe.
 
 ### Scoring
@@ -43,11 +45,13 @@ With a verified map, require the correct sequence of wheel sections and optical 
 - **Approach + wheels** requires a 34 reading and both short wheel sections in order when 33 is missed.
 - **Wheel pair + next tile** requires both short sections and a timely matching optical fix on the first tile after the stripe when both codes are missed. Disarming clears pending evidence.
 
-The dashboard interpolates within one section and grays out stale fixes. Projection and elapsed time never add laps. Pending evidence on another driver's final lap blocks an automatic winner. The number of confirmed circuits in a replay can include free driving. A verified scan supplies the map for all drivers in that session. Reconnects and disarms start new runs with no carried progress.
+The dashboard interpolates within one section and grays out stale fixes. Projection and elapsed time never add laps. Pending evidence on another driver's final lap blocks an automatic winner. The number of confirmed circuits in a replay can include free driving. A verified scan supplies one shared map. The local snapshot includes each code, geometry and orientation. Each subsequent session records its starting map for independent replay after future rescans. Reconnects and disarms start new runs with no carried progress.
 
 ### Formation and lineup
 
-Scanning and formation request 300 mm/s and reduce to 180 mm/s on the return approach. Parking requires an actual 34 reading and its matching boundary after a closed circuit. The stop request goes out on that boundary, before waiting for the next 33 reading. These values need physical calibration. Each automatic phase has a 45-second limit. A two-second optical watchdog remains active under power. Each driver checks the stopped vehicle and confirms alignment because stationary vehicles may stop sending positions. Early throttle cancels the countdown. The scan, formation and initial departure earn no race laps.
+Quick Lineup tracks all candidate sections matching the fresh optical code and orientation. Boundaries advance the candidates in order. The first wheel report can represent only part of a tile. Later wheel geometry must agree with the route. Ambiguous positions stay off the display until resolved. The controller waits up to 0.25 seconds for stationary reports, requests 180 mm/s while locating or approaching, and up to 300 mm/s when uniquely located elsewhere. A fresh initial 33 allows a hold at the stripe. Otherwise the stop requires an optical 34 and a straight approach exit, including a possible partial first exit. Missing position or boundary evidence stops the attempt. Selecting the formation fallback requires fresh driver readiness. Both methods use the same alignment checks and a new lap navigator at GO.
+
+Scanning and formation request 300 mm/s and reduce to 180 mm/s on the return approach. Parking requires an actual 34 reading and its matching boundary after a closed circuit. The stop request goes out on that boundary, before waiting for the next 33 reading. These values need physical calibration. Each automatic phase has a 45-second limit. A two-second optical watchdog remains active under power. Each driver checks the stopped vehicle and confirms alignment because stationary vehicles may stop sending positions. Early throttle cancels the countdown. The scan, lineup and initial departure earn no race laps.
 
 ## Runtime and hardware
 

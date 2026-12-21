@@ -177,10 +177,11 @@ class Drive:
         return ""
 
     def formation_speed(self, speed: int):
-        if not self.armed or not 0 < speed <= 300:
+        # Zero holds the car while Quick Lineup waits for a fresh stripe report.
+        if not self.armed or not 0 <= speed <= 300:
             raise ValueError("Formation needs an armed vehicle and a low speed.")
         self.automatic = True
-        self.label = "Formation lap"
+        self.label = "Moving to grid" if speed else "Checking position"
         self._target(speed, monotonic())
 
     def steer(self, direction: int) -> str:

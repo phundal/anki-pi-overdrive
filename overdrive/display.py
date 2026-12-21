@@ -209,7 +209,7 @@ class Display:
             return
         if c.race and (c.race.phase in ("Scanning", "Sampling") or c.race.track):
             from .map_view import race_panel
-            race_panel(s, c, now)
+            race_panel(self, c, now)
             return
         box(s, 413, 98, 835, 419, CARD)
         d = p.drive
@@ -360,6 +360,10 @@ class Display:
             controls = ("T  Map track     Enter  Confirm / ready     Up  Gas     Down  Brake     Left / Right  Lane     Backspace  Release"
                         if p.pad == "Keyboard" else
                         "Square  Map track     Cross  Confirm / ready     Triangle  Cars     R2  Gas     L2  Brake     D-pad  Lane     Circle  Release")
+            if c.race.phase == "Lobby" and c.race.track:
+                controls = ("T  Rescan track     L  Lineup method     Enter  Connect / ready     Backspace  Release"
+                            if p.pad == "Keyboard" else
+                            "Square  Rescan track     L1  Lineup method     Cross  Connect / ready     Triangle  Cars     Circle  Release")
         if c.calibrate:
             controls = ("1–4  Mark crossing     M  Mark selected     Space  Stop all"
                         if c.race.phase in ("Sampling", "Complete") else

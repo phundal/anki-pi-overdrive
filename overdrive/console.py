@@ -11,6 +11,7 @@ from . import discovery, simulator
 from .calibration import Calibration
 from .drive import Drive
 from .race import Race
+from .saved_track import TrackStore, encode
 
 LOG = logging.getLogger("overdrive")
 
@@ -33,7 +34,7 @@ class Player:
 
 class Console:
     def __init__(self, demo=False, trace=None, *, pads_only=False, race=False, laps=5,
-                 calibrate=False, speed=300):
+                 calibrate=False, speed=300, quick=False, storage=None):
         self.demo = demo
         self.calibrate = calibrate
         self.keyboard = demo and not pads_only and not calibrate
@@ -47,7 +48,7 @@ class Console:
         self.message_time = 0
         self.warning = False
         self.scan_complete = False
-        self.race = Race(self, laps) if race else None
+        self.race = Race(self, laps, quick=quick) if race else None
         if calibrate:
             self.race = Calibration(self, laps, speed)
             for p in self.players:
@@ -56,6 +57,33 @@ class Console:
             self.focus.pad = "Keyboard"
         if demo:
             self.cars = simulator.fleet()
+        self.store = TrackStore(storage, demo) if storage is not None and self.race else None
+        self.pending_map = None
+        if self.store:
+            try:
+                self.race.track = self.store.load()
+            except (ValueError, OSError, RecursionError):
+                self.tell("Could not read the saved track. Scan the circuit before racing.", True)
+            if self.race.track and self.trace:
+                self.trace("", "saved_track", encode(self.race.track, self.store.source))
+
+    def learned(self, circuit, tag):
+        self.race.track = circuit
+        if self.trace:
+            self.trace(tag, "map", circuit.description)
+        if self.store:
+            self.pending_map = circuit
+
+    def save_track(self):
+        # Keep disk I/O off the vehicle notification and braking paths.
+        if self.pending_map is None or any(p.drive and (p.drive.armed or p.drive.ready and p.drive.need_stop)
+                                           for p in self.players):
+            return
+        try:
+            self.store.save(self.pending_map)
+        except OSError:
+            self.tell("Map available for this session only. Could not save the track.", True)
+        self.pending_map = None
 
     def tell(self, message, warning=False):
         self.message, self.warning = message, warning
@@ -95,7 +123,7 @@ class Console:
             self.race.cancel(reason)
         elif self.race:
             self.race.reset()
-            reason = reason or "Race stopped. Check all vehicles before a new formation lap."
+            reason = reason or "Race stopped. Check all vehicles before lining up again."
         for player in self.players:
             if player.drive:
                 player.drive.stop()
@@ -190,6 +218,8 @@ class Console:
             self.race.mark(p)
         elif action == "scan":
             self.scan()
+        elif action == "lineup" and self.race and not self.calibrate:
+            self.race.toggle_lineup()
         elif action == "map" and self.race:
             self.race.request_scan(p)
         elif action == "confirm":
@@ -221,6 +251,7 @@ class Console:
                 p.drive = p.task = None
         if self.race:
             self.race.poll()
+        self.save_track()
 
     async def shutdown(self):
         if self.calibrate and self.race.phase in ("Scanning", "Sampling"):
@@ -237,3 +268,4 @@ class Console:
                 tasks.append(p.task)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        self.save_track()

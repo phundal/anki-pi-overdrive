@@ -35,11 +35,12 @@
 
 ## Check the start line with a single vehicle
 
-1. From Home choose **Race → Real cars**, set **Scored laps** to 3 and click **Open race lobby**. Put only the test vehicle on the track, just before the stripe. Use Triangle to find it, select it with the D-pad and press Cross to connect.
+1. From Home choose **Race → Real cars**, set **Scored laps** to 3, select **Formation Lap** for this baseline and click **Open race lobby**. Put only the test vehicle on the track, just before the stripe. Use Triangle to find it, select it with the D-pad and press Cross to connect.
 2. Press Square. With the track clear and triggers released, press Cross to start the scan. For the small oval, verify six physical pieces, the straight opposite the stripe and four turns in the correct direction. Confirm it stops. A map error or missed code should stop the test. Check placement and repeat the scan if needed.
 3. Stage just before the stripe. Cross starts the formation lap immediately for one player. Check that the car slows on return. Record where the nose stops relative to the stripe and note any manual correction. If position or lane is wrong on screen, use Space to cancel and retry.
 4. When stationary and aligned, press Cross. Hold off until GO. Verify the initial departure shows zero laps. Count each return by eye and compare it to the screen. After three circuits check the winner and physical stop. Return **Home** and compare **Reports → Real cars → View reports** with the manual tally. Record any delayed or missing lap.
-5. Repeat in another lane, then with a truck. Check that a changed layout needs a fresh Square scan. Verify a release, stop or disconnect never starts the next lap automatically.
+5. Return to the lobby and select **Quick Lineup**. Confirm the map is still available. Place the car on the opposite straight, press Cross to ready up and verify it stops at the next stripe without an extra lap. Check the countdown still needs confirmation and the score remains zero at GO. Return Home and reopen Race to check map retention.
+6. Repeat in another lane, then with a truck. Check that a changed layout needs a fresh Square scan. Verify a release, stop or disconnect never starts the next lap automatically.
 
 ## Four-driver trial after both single-vehicle checks
 

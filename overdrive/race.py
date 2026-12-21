@@ -7,7 +7,7 @@ from time import monotonic
 
 from . import protocol as wire
 from .drive import DEAD_ZONE, INPUT_TIMEOUT, POSITION_TIMEOUT
-from .track import Navigator
+from .track import Navigator, QuickLineup
 
 
 @dataclass
@@ -22,9 +22,10 @@ class Entry:
 
 
 class Race:
-    """One roster, one unscored formation lap and one shared start."""
-    def __init__(self, console, laps=5):
+    """One shared track and one verified grid for either lineup method."""
+    def __init__(self, console, laps=5, *, quick=False):
         self.c = console
+        self.quick = quick
         self.laps = laps
         self.phase = "Lobby"
         self.entries = {}
@@ -48,6 +49,24 @@ class Race:
         self.entries.clear()
         self.phase = "Lobby"
         self.winner = None
+
+    @property
+    def method(self):
+        return "Quick Lineup" if self.quick else "Formation Lap"
+
+    def toggle_lineup(self):
+        if self.phase != "Lobby" or self.entries:
+            self.c.tell("Cancel readiness or stop before switching the lineup method.", True)
+            return
+        self.quick = not self.quick
+        self.c.tell(f"{self.method} selected.")
+
+    def navigation_error(self, message):
+        if self.phase == "Quick lineup":
+            # Falling back must never turn a failed approach into more motion.
+            self.quick = False
+            message += " Formation Lap selected. Restage and ready up again."
+        self.c.stop_all(message)
 
     def request_scan(self, p):
         if self.phase == "Scan setup":
@@ -80,7 +99,7 @@ class Race:
             return
         if self.phase == "Finished":
             self.reset()
-            self.c.tell("Rematch. Each driver must ready up for a new formation lap.")
+            self.c.tell(f"Rematch. Ready up for {self.method}.")
             return
         if self.phase not in ("Lobby", "Lineup"):
             return
@@ -109,20 +128,23 @@ class Race:
         if not self.track:
             self.c.tell("Scan the circuit first. Press Square on the controller or T in keyboard demo.", True)
             return
-        self.entries[p.number] = Entry(Navigator(self.track, staged=True, park=True))
-        self.c.tell(f"P{p.number} ready for a formation lap.")
+        course = QuickLineup(self.track) if self.quick else Navigator(self.track, staged=True, park=True)
+        self.entries[p.number] = Entry(course)
+        self.c.tell(f"P{p.number} ready for {self.method}.")
         roster = self.drivers
         if not roster or any(q.number not in self.entries for q in roster):
             return
         if any(not q.drive or q.drive.arm_error() for q in roster):
             self.c.stop_all("Check the controllers and release all triggers. Ready up again.")
             return
-        self.change("Formation", "Automatic formation lap. Brake or Options stops everyone.")
+        self.change("Quick lineup" if self.quick else "Formation",
+                    f"{self.method} started. Brake or Options stops everyone.")
         for q in roster:
             if q.drive.arm():
-                self.c.stop_all("Could not start formation. Check all vehicles.")
+                self.c.stop_all("Could not line up. Check all vehicles.")
                 return
-            q.drive.formation_speed(300)
+            # Give stationary cars a chance to report the stripe before rolling.
+            q.drive.formation_speed(0 if self.quick else 300)
 
     def position(self, p, t):
         self._update(p, t, False)
@@ -133,44 +155,47 @@ class Race:
     def _update(self, p, t, boundary):
         if not p.drive or p.drive.closing or not p.drive.armed:
             return
-        if self.phase not in ("Scanning", "Formation", "Racing") or p.number not in self.entries:
+        if self.phase not in ("Scanning", "Quick lineup", "Formation", "Racing") or p.number not in self.entries:
             return
         entry = self.entries[p.number]
         automatic = self.phase != "Racing"
         nav = entry.course
         if not boundary:
             if automatic and t.last_position - (entry.last_fix or self.since) > POSITION_TIMEOUT:
-                self.c.stop_all(f"P{p.number} missed position reports. Check the track.")
+                self.navigation_error(f"P{p.number} missed position reports. Check the track.")
                 return
             entry.last_fix = t.last_position
         try:
             crossing = nav.transition(t) if boundary else nav.position(t)
         except ValueError as exc:
-            self.c.stop_all(f"P{p.number} · {exc}")
+            self.navigation_error(f"P{p.number} · {exc}")
             return
         if automatic:
             if not boundary:
                 if entry.lane is None:
                     entry.lane = t.lane
+                elif entry.lane != t.lane and self.phase == "Quick lineup":
+                    self.c.stop_all(f"P{p.number} changed lanes. Check vehicle placement.")
+                    return
                 if any(e is not entry and e.lane == t.lane for e in self.entries.values()):
                     self.c.stop_all("Two vehicles share a lane. Separate them before retrying.")
                     return
-            if ((not boundary and t.piece == wire.APPROACH and nav.index is not None)
-                    or (nav.expected and nav.expected.kind == "A")):
-                p.drive.formation_speed(180)
             if crossing:
                 p.drive.stop()
                 if self.phase == "Scanning":
-                    self.track = nav.circuit
+                    self.c.learned(nav.circuit, p.drive.vehicle.tag)
                     self.reset()
-                    if self.c.trace:
-                        self.c.trace(p.drive.vehicle.tag, "map", self.track.description)
                     self.change("Lobby", f"Mapped {len(self.track.tiles)} pieces. Set the starting lanes.")
                     return
                 entry.arrived = True
                 self.c.tell(f"P{p.number} reached the line. Wait for the other vehicles.")
                 if all(e.arrived for e in self.entries.values()):
                     self.change("Lineup", "Stopping all vehicles at the start line.")
+            elif self.phase == "Quick lineup":
+                p.drive.formation_speed(nav.speed)
+            elif ((not boundary and t.piece == wire.APPROACH and nav.index is not None)
+                  or (nav.expected and nav.expected.kind == "A")):
+                p.drive.formation_speed(180)
         elif crossing:
             entry.laps += 1
             entry.recovered += int(crossing.evidence != "optical")
@@ -231,11 +256,25 @@ class Race:
             if d.last_input and now - d.last_input > INPUT_TIMEOUT:
                 self.c.stop_all("Controller input stalled. Ready up again.")
                 return
-        if self.phase == "Formation":
+        if self.phase in ("Formation", "Quick lineup"):
             if now - self.since >= 45:
-                self.c.stop_all("Formation timed out. Check the circuit and direction.")
+                self.navigation_error("Lineup timed out. Check the circuit and direction.")
             elif any(p.brake > DEAD_ZONE for p in roster):
-                self.c.stop_all("Formation stopped by brake.")
+                self.c.stop_all("Lineup stopped by brake.")
+            elif self.phase == "Quick lineup":
+                for p in roster:
+                    e, d = self.entries[p.number], p.drive
+                    if e.arrived:
+                        continue
+                    if not d.armed or not d.automatic:
+                        self.c.stop_all("Lineup control interrupted. Check all vehicles.")
+                        return
+                    if (now - (e.last_fix or self.since) > POSITION_TIMEOUT
+                            or now - (e.course.last_exit or self.since) > 6):
+                        self.navigation_error(f"P{p.number} lost position or missed a boundary.")
+                        return
+                    if not d.target and now - self.since >= .25:
+                        d.formation_speed(e.course.speed)
             return
         if self.phase not in ("Lineup", "Countdown"):
             return
@@ -280,9 +319,15 @@ class Race:
             return "Ready" if entry else "Mark ready"
         if not entry:
             return "Waiting"
-        if self.phase == "Formation":
+        if self.phase in ("Formation", "Quick lineup"):
             if entry.arrived:
                 return "At line · holding"
+            if self.phase == "Quick lineup":
+                if entry.course.index is None:
+                    return "Locating vehicle"
+                if entry.course.expected.kind == "A":
+                    return "Approaching line"
+                return f"To line · {len(self.track.sections)-entry.course.index} sections"
             if entry.course.index is None:
                 return "Finding start line"
             return f"Formation · {entry.course.index+1}/{len(self.track.sections)}"
@@ -306,8 +351,11 @@ class Race:
             if not self.track:
                 return "Select one connected car to map the track. Press T in keyboard demo or Square on its pad."
             n = len(self.entries)
-            return (f"{n}/{len(self.drivers)} ready. Place cars at the line in separate lanes. "
+            stage = "Use separate lanes." if self.quick else "Stage at stripe in separate lanes."
+            return (f"{n}/{len(self.drivers)} ready. {stage} "
                     f"{key} to {'cancel' if p.number in self.entries else 'ready up'}. Last ready starts movement.")
+        if self.phase == "Quick lineup":
+            return "Moving to the next start line. Keep clear. Brake or Options to stop all."
         if self.phase == "Formation":
             return "Automatic lap · Stay clear. Cars will stop at the start line. Brake or Options to stop all."
         if self.phase == "Lineup":

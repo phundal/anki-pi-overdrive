@@ -8,7 +8,8 @@ from pathlib import Path
 from . import protocol as w
 from .analysis import Trial, slot_summary
 from .session import summarize
-from .track import Circuit, Navigator, Pass
+from .saved_track import decode
+from .track import Circuit, Navigator, Pass, QuickLineup
 
 
 @dataclass
@@ -75,8 +76,11 @@ class Replay:
                 self.starts += 1
                 self.trials.append(Trial(now, self.name, self.phase or "Drive", *self.plan))
                 self.plan = (0, 0)
-                self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling"),
-                                     park=self.phase == "Formation")
+                if self.phase == "Quick lineup":
+                    self.run = QuickLineup(self.track) if self.track else None
+                else:
+                    self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling"),
+                                         park=self.phase == "Formation")
             return
         if event != "rx":
             return
@@ -127,7 +131,7 @@ class Replay:
             lines += [f"{len(self.track.tiles)} tiles · {self.track.description}",
                       f"{len(self.passes)} supported circuits ({recovered} recovered). Includes any free driving."]
             if self.grid_stops:
-                lines.append(f"  {self.grid_stops} scan/formation stops excluded.")
+                lines.append(f"  {self.grid_stops} scan/lineup stops excluded.")
             lines.extend(f"  {p.at:7.3f}s  {p.evidence} (confirmed {p.confirmed_at:.3f}s)" for p in self.passes)
         else:
             lines.append("No complete, verified map from this capture.")
@@ -143,6 +147,7 @@ def reconstruct(path):
     sessions = {}
     track = None
     phase = ""
+    track_source = None
     with Path(path).open(encoding="utf-8", newline="") as source:
         reader = csv.DictReader(source)
         if reader.fieldnames != ["seconds", "tag", "event", "value"]:
@@ -150,7 +155,12 @@ def reconstruct(path):
         for row in reader:
             tag, event, value = row["tag"], row["event"], row["value"]
             now = float(row["seconds"])
-            if tag:
+            if event == "mode" and not tag:
+                track_source = "simulator" if value == "simulation" else value
+            elif event == "saved_track" and not tag:
+                # Replay the geometry from this session, even after a later rescan.
+                track = decode(value, track_source)
+            elif tag:
                 if tag not in sessions:
                     sessions[tag] = Replay(track=track, phase=phase)
                 session = sessions[tag]

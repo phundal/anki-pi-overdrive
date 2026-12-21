@@ -8,7 +8,8 @@ from . import protocol as w
 
 # Conservative windows around the two short sections and regular pieces on
 # the test oval. Reject the gaps between these ranges instead of guessing.
-def wheel_kind(wheels: tuple[int, int] | None) -> str:
+def wheel_kind(wheels: tuple[int, int] | None, *, expected: Section | None = None,
+               optical: tuple[int, bool] | None = None) -> str:
     if wheels is None:
         raise ValueError("No wheel distances. Check the firmware and rescan.")
     left, right = wheels
@@ -16,6 +17,13 @@ def wheel_kind(wheels: tuple[int, int] | None) -> str:
     delta = left - right
     if 5 <= abs(delta) <= 13 and 29 <= mean <= 58:
         return "L" if delta < 0 else "R"
+    # Guardian reported 37/41 cm on known left curves, one centimetre
+    # short of the standalone threshold. Require independent agreement from
+    # the mapped turn, its orientation and the actual optical ID on this exit.
+    if abs(delta) == 4 and 29 <= mean <= 58 and expected is not None:
+        turn = "L" if delta < 0 else "R"
+        if expected.kind == turn and optical == (expected.piece, expected.reverse):
+            return turn
     if abs(delta) <= 3:
         if 18 <= mean <= 26:
             return "F"
@@ -275,7 +283,7 @@ class Navigator:
                 raise ValueError("Invalid first start-line boundary.")
             kind = "F"
         else:
-            kind = wheel_kind(t.wheels)
+            kind = wheel_kind(t.wheels, expected=self.expected, optical=obs)
         self.last_boundary = now
         if self.expected and self.expected.kind != kind:
             raise ValueError(f"Wheel geometry {kind} conflicts with mapped {self.expected.kind}.")
@@ -341,3 +349,75 @@ class Navigator:
         mm = self.circuit.sections[self.index].mm
         f = min(1, self.progress + max(0,interval) * (t.measured or 0) / mm)
         return self.index, f, False
+
+
+class QuickLineup(Navigator):
+    """Find the next stripe on a known circuit. Never produce a scored lap."""
+    def __init__(self, circuit):
+        super().__init__(circuit, park=True)
+        self.candidates = set(range(len(circuit.sections)))
+
+    def _match(self, indices):
+        self.candidates = set(indices)
+        if not self.candidates:
+            raise ValueError("Readings disagree with the saved map. Check direction or rescan.")
+        self.index = next(iter(self.candidates)) if len(self.candidates) == 1 else None
+
+    @property
+    def speed(self):
+        # Acquire a position and negotiate the approach at low speed. Accelerate
+        # only on a unique match away from the stripe.
+        return 300 if self.expected and self.expected.kind in ("S", "L", "R") else 180
+
+    def position(self, t):
+        now = t.last_position
+        if t.lane is None or t.flags is None or t.flags & 0x20:
+            raise ValueError("Unknown lane or reverse direction.")
+        reading = (t.piece, bool(t.flags & 0x40))
+        if self.observed and self.observed != reading:
+            raise ValueError("Missed a piece boundary.")
+        sections = self.circuit.sections
+        self._match(i for i in self.candidates if (sections[i].piece, sections[i].reverse) == reading)
+        first = self.last_fix is None
+        self.last_fix, self.observed = now, reading
+        self.last_index = self.index
+        self.progress = self.last_fraction = fraction(t)
+        if t.piece == w.LINE:
+            # A car already on the stripe (often the scout) can hold where it
+            # is. Only a fresh reading after ready is used. Check alignment by eye.
+            if not first:
+                raise ValueError("Missed the start approach.")
+            return Pass(now, "already at line", 0, now)
+
+    def transition(self, t):
+        now = t.last_transition
+        if self.last_exit is not None and now - self.last_exit < .12:
+            if t.wheels == self.last_raw:
+                return
+            raise ValueError("Overlapping boundary reports.")
+        first = self.last_exit is None
+        self.last_exit, self.last_raw = now, t.wheels
+        if not self.observed:
+            if first:
+                # The reader may have started between the final code and an exit.
+                return
+            raise ValueError("No optical check for a section.")
+        if now - self.last_fix > 2:
+            raise ValueError("Stale optical reading.")
+        sections = self.circuit.sections
+        if not first:
+            kind = wheel_kind(t.wheels, expected=self.expected, optical=self.observed)
+            self._match(i for i in self.candidates if sections[i].kind == kind)
+        if self.observed[0] == w.APPROACH:
+            # Starting partway along 34 leaves only a partial straight to measure.
+            # Never use a short wheel packet alone as evidence of the grid.
+            if first and (not t.wheels or abs(t.wheels[0]-t.wheels[1]) > 3
+                          or not 0 < sum(t.wheels)/2 <= 38):
+                raise ValueError("Invalid first approach boundary.")
+            return Pass(now, "grid stop", 0, now)
+        self._match(i+1 for i in self.candidates if i+1 < len(sections))
+        self.observed = None
+        self.progress = 0.0
+        self.seeking += 1
+        if self.seeking >= len(sections):
+            raise ValueError("Could not locate the start in one circuit.")

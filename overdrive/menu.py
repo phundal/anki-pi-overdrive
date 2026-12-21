@@ -44,6 +44,7 @@ def icon(s, mode, x, y, color):
 class Menu:
     def __init__(self):
         self.mode = "race"
+        self.quick = True
         self.demo = self.pads_only = False
         self.laps = self.cal_laps = DEFAULT_LAPS
         self.speed = DEFAULT_SPEED
@@ -55,7 +56,7 @@ class Menu:
     def fields(self):
         fields = ["modes", "source"]
         if self.mode == "race":
-            fields.append("laps")
+            fields.extend(("laps", "lineup"))
         if self.demo and self.mode in ("race", "drive"):
             fields.append("pads")
         return fields + ["open"]
@@ -120,6 +121,8 @@ class Menu:
             self.pads_only = direction > 0
         elif self.focus == "laps":
             self.laps = max(1, self.laps + direction)
+        elif self.focus == "lineup":
+            self.quick = direction < 0
 
     def draw(self, view, pads):
         s = view.canvas
@@ -183,14 +186,19 @@ class Menu:
                 control(view, "+", 1122, y, 88, ("laps", 1), height=48)
                 text(s, str(self.laps), 1028, y+6, 29, TEXT, "bold", right=True)
 
-        row("source", 276, "Session type" if self.mode == "reports" else "Vehicles",
+        row("source", 258 if self.mode == "race" else 276, "Session type" if self.mode == "reports" else "Vehicles",
             ("Real cars", "Simulator"), self.demo)
         if "laps" in self.fields:
-            row("laps", 356, "Scored laps")
+            row("laps", 326, "Scored laps")
+            row("lineup", 394, "Race start", ("Quick Lineup", "Formation Lap"), not self.quick)
         if "pads" in self.fields:
-            row("pads", 436 if self.mode == "race" else 356, "Controls", ("Keyboard P1", "Controllers only"),
+            row("pads", 462 if self.mode == "race" else 356, "Controls", ("Keyboard P1", "Controllers only"),
                 self.pads_only)
-        if self.mode == "reports":
+        if self.mode == "race":
+            lines = ("Each vehicle stops at the next stripe." if self.quick else
+                     "Everyone drives one unscored lap before lining up.",
+                     "One shared map. Rescan in the lobby if the layout changes.")
+        elif self.mode == "reports":
             lines = ("Browse saved sessions, including interrupted runs.",
                      "The newest vehicle attempt opens first.")
         elif self.mode == "calibrate":
@@ -209,7 +217,8 @@ class Menu:
             lines = ("Connect a PS4 controller for each player.",
                      "Scan for vehicles in the lobby with Triangle or S.")
         for i, line in enumerate(lines):
-            text(s, line, 606, 522+i*29, 18, MUTED, limit=606)
+            y = 535 if self.mode == "race" else 522
+            text(s, line, 606, y+i*29, 18, MUTED, limit=606)
         if self.focus == "open":
             box(s, 598, 609, 620, 72, TEXT, 11, 2)
         control(view, button, 604, 615, 608, "open", hue, BG, height=60)

@@ -183,8 +183,7 @@ class Calibration(Race):
         if not crossing:
             return
         if self.track is None:
-            self.track = nav.circuit
-            self.c.trace(d.vehicle.tag, "map", self.track.description)
+            self.c.learned(nav.circuit, d.vehicle.tag)
         e.laps += 1
         e.recovered += int(crossing.evidence != "optical")
         self.last_line[p.number] = crossing.at
@@ -254,6 +253,8 @@ class Calibration(Race):
 
     def hint(self, p):
         if self.phase == "Lobby":
+            if self.track:
+                return "Using the shared track. Choose Rescan track if the layout or direction changed."
             return "A solo run learns the route. For multiple cars, map the track with one car first."
         if self.phase == "Test setup":
             n = len(self.roster)

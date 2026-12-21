@@ -6,7 +6,7 @@ Double-click **Trackside.command** to open the Home menu. Choose **Race**, **Fre
 
 Use the mouse, or navigate with the arrows or D-pad. **Return** or **Cross** moves through settings and activates the selected button. Use **Left / Right** to adjust a setting and **Esc** or **Circle** to back out of a submenu. **F** toggles full screen. Home and Reports work offline.
 
-During a session, click **Home**, press **Esc** or use **Share** on the controller. Trackside requests a stop, releases the vehicles and closes the log. The next session starts with a fresh garage and map. Always verify the cars have stopped before touching them. Click **Quit** on Home to close Trackside.
+During a session, click **Home**, press **Esc** or use **Share** on the controller. Trackside requests a stop, releases the vehicles and closes the log. The next session starts with a fresh garage. Race and Calibration share a saved track across restarts. Always verify the cars have stopped before touching them. Click **Quit** on Home to close Trackside.
 
 **Before using the laptop** check About This Mac. For a 15-inch Mid 2015 MacBook Pro, check [Apple’s battery recall](https://support.apple.com/15-inch-macbook-pro-battery-recall). If the serial number is eligible, Apple says to stop using the Mac until the battery is serviced.
 
@@ -29,7 +29,7 @@ On Home, choose **Calibration**, select **Real cars** or **Simulator** and click
 
 1. Set **Laps per car** (1–20) and **Speed** (200–300 mm/s). Drag the sliders or use the − and + buttons for single steps. **Restore defaults** selects five laps at 300 mm/s.
 2. Place one car before the stripe. Click **Find cars**, select it in the garage and click **Connect P1**. Confirm its lights. Connecting leaves the motors disarmed.
-3. Click **Review run**. Check the settings, vehicles and starting positions. **Back** lets you edit them. Clear the track. **Start run** sends the movement request to every connected car. The first complete solo circuit maps the track and counts toward the target.
+3. Click **Review run**. Check the settings, vehicles and starting positions. **Back** lets you edit them. Clear the track. **Start run** sends the movement request to every connected car. The first complete solo circuit counts toward the target and learns the track if there is no saved map.
 4. Click **Mark P1** or tap **1** each time the car returns to the stripe. Skip the initial departure. Your observations are independent of the detector.
 5. Each vehicle receives a stop request at its target. **Stop** or **Space** requests a stop for everyone. Verify a physical stop before touching a car. **New test** keeps your settings for another trial. Click **Home** to export the analysis, then open **Reports** to read it.
 
@@ -39,20 +39,36 @@ The [calibration guide](docs/CALIBRATION.md) covers multiple cars, controller bu
 
 ## Start a race from the line
 
-**Try the whole sequence without Bluetooth.** Choose **Race → Simulator**, set **Scored laps** to 1, select **Keyboard P1** and click **Open race lobby**. Wait for Ready, press **T**, then **Return** to send the simulated car around the track. Once the map appears and the car stops, press **Return** again to start formation. The simulator confirms the grid. Hold Up after GO. For real controllers with simulated vehicles, select **Controllers only** and follow the pad controls below.
+Choose **Race → Real cars** or **Race → Simulator**, set **Scored laps**, choose the start method and click **Open race lobby**. For a first practice race, choose **Simulator**, **Keyboard P1** and one scored lap.
+
+![Race lobby with one shared map and the two start methods](docs/lineup-settings.png)
+
+### One scout for the whole grid
+
+1. Set up a flat loop with one start straight and ordinary straights and curves. Omit jumps, Power Zones, crossings and bridges. Try one car first.
+2. Press **Triangle** or **S** to find nearby vehicles. Select a car with the D-pad and press **Cross** to connect. Wait for Ready. The keyboard simulator connects its first vehicle automatically.
+3. Check the map in the lobby. If it matches your track and direction, skip the scan. Otherwise, put only the scout on the start straight a little before the stripe, facing from code 34 toward 33. Press **Square** or **T** to set up the scan. **Cross** or **Return** starts automatic movement. Keep clear until the scout stops. Check the layout and direction.
+4. Trackside saves a verified map for every driver, including drivers who join later. It survives rematches, Home and app restarts in the same installation. To replace it after a layout or direction change, use **Rescan track** or **Square** with one connected scout and confirm again. A failed or cancelled scan keeps the last good map. The simulator and real cars use separate maps in the local `.trackside/` folder.
+
+### Line up and start
+
+Choose a start method in the Race menu or in the lobby before anyone is ready. Use the on-screen buttons, **L1** or **L** to switch in the lobby.
+
+| Method | Placement and movement |
+| --- | --- |
+| **Quick Lineup** (default) | Place vehicles in separate lanes anywhere on the mapped loop, facing the scan direction. A car reporting the stripe can hold there. The others find their positions, slow on approach and request a stop at the next stripe. |
+| **Formation Lap** | Place every vehicle just before the stripe in its own lane. Everyone completes a full unscored lap before stopping at the stripe. |
+
+![Quick Lineup with one simulated car holding and three approaching the stripe](docs/quick-lineup.png)
+
+1. Connect one vehicle per player. Leave enough room for truck trailers. Check that all lanes are clear. Release both triggers. Each driver presses **Cross** to mark ready. Press again to withdraw while waiting. **The last ready press starts automatic lineup**, including for a single player. Use **Return** in keyboard practice.
+2. Watch the player cards. Repeated track codes can delay a precise location. If Quick Lineup cannot verify the route, Trackside requests a stop, clears readiness and selects Formation Lap. Check the layout, restage at the stripe and ready up again. Changing modes never restarts the motors by itself.
+3. Verify that every vehicle has physically stopped before touching the track. Align each nose at the stripe in its indicated lane by hand if needed. Each driver presses **Cross** to confirm. Conflicting position or lane readings block the countdown. If needed, press **Space**, check placement and retry. The simulator confirms the grid automatically.
+4. Keep both triggers released for **3 – 2 – 1**. Accelerate with **R2** or **Up** at **GO**. The initial departure scores zero. The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Press **Cross** after a win to return to the lobby with the same map.
+
+**Options or Space requests a stop for everyone.** L2 also cancels scanning and automatic lineup. During racing L2 brakes only your own vehicle. A stop request cannot guarantee a physical stop after a radio disconnect. Watch all vehicles and wait for them to stop.
 
 ![Four simulated drivers on the starting grid](docs/countdown.png)
-
-For a hardware test, first verify that **REPORTS** increases and the piece number changes in **Free drive**. Press **Esc** to return Home. Choose **Race → Real cars**, set **Scored laps** and click **Open race lobby**. Try one lap with a single car first.
-
-1. Build a flat loop with one start/finish straight. Start with one straight opposite it and two curves at each end. Use ordinary straights and curves only. Leave out Power Zones, jumps, crossings and bridges.
-2. **Find vehicles with Triangle.** Connect the USB controllers, wake the vehicles and scan once. Select the scout with D-pad up/down, press Cross (X) to connect and verify the lights. Wait for Ready. Every connected controller needs a vehicle before formation.
-3. **Map with Square, then Cross.** Place only the scout on the start straight a little before the stripe, facing from code 34 toward 33. Release both triggers. Square opens setup. **Cross starts automatic movement.** Keep clear during the low-speed scan. The map builds one tile at a time. The scout requests a stop on returning to the stripe. Check the displayed layout and direction. If needed, restage and rescan. The last good map stays in memory until you leave the session or successfully replace it. Rescan after changing the layout.
-4. **Start formation with Cross.** Once stopped, place all entrants just before the stripe in separate lanes facing the same direction. Leave room for trailers. Connect remaining vehicles. Each player releases both triggers and presses Cross to mark ready. Press again to withdraw while waiting. **The last ready press starts automatic movement immediately**, including in a one-player race.
-5. Cars make **one unscored formation lap** in their current lanes. Each slows on approach and requests a stop at the stripe. Verify all vehicles have physically stopped before touching the track. Align each nose at the stripe in its indicated lane by hand if needed. Each driver presses Cross to confirm. Conflicting lane or position evidence blocks the countdown. If it persists, press Space, check placement and repeat formation.
-6. Keep both triggers released for **3 – 2 – 1**. Use R2 at **GO**. The initial departure earns zero laps. The first verified finisher triggers a stop request for everyone. An unresolved final crossing puts the race in **Review**. Cross after a win returns to the lobby for another formation lap.
-
-**Options or Space requests a stop for everyone.** L2 also cancels scanning and formation. During racing L2 brakes only your own vehicle. A stop request cannot guarantee a physical stop after a radio disconnect. Watch all vehicles and wait for them to stop.
 
 ![Simulated five-lap race on a measured six-piece oval](docs/race-map.png)
 
@@ -69,13 +85,14 @@ For a separate image or data export, substitute the actual CSV filename and a ne
 ./Trackside.command --report logs/trial.csv --analysis-output logs/trial-analysis
 ```
 
-Reports run offline. The text includes all vehicles, the ordered track, elapsed line and confirmation times, and crossings held for review. The PNG shows the vehicle with the most supported circuits. A free-drive capture needs a complete clean circuit starting at the start straight to establish its map. Scan and formation stops are listed separately. Practice circuits are shown separately from any race result.
+Reports run offline. The text includes all vehicles, the ordered track, elapsed line and confirmation times, and crossings held for review. The PNG shows the vehicle with the most supported circuits. A free-drive capture needs a complete clean circuit starting at the start straight to establish its map. Scan and lineup stops are excluded from circuit counts. Practice circuits are shown separately from any race result.
 
 ## Controls
 
 | Action | DualShock 4 | Keyboard |
 | --- | --- | --- |
 | Find nearby vehicles | Triangle | S |
+| Switch lineup method before anyone is ready | L1 | L |
 | Set up a track scan in Race | Square, then Cross to move | T, then Return in demo |
 | Select an available vehicle | D-pad up / down | Up / Down in demo |
 | Connect and flash lights | Cross | Return in demo |
@@ -97,7 +114,7 @@ Click a player card to inspect that driver. Each pad always controls its own veh
 - One connection at a time during setup, then up to four simultaneous control sessions. One pad per vehicle. Unplugging an assigned controller, losing focus, losing a link, a stalled input loop or missing position updates under throttle requests a stop for reachable vehicles.
 - Each driving session creates a timestamped CSV under `logs/`. Hardware logs start with `drive-` and simulations with `demo-`. **Reports** summarizes firmware, voltage, report gaps, speed writes, lane requests and disconnects. A completed write shows what the Mac sent. Confirm the physical response by observation.
 
-**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. A later Big Bang recording on firmware 11866 provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Automated race trials used simulated vehicles. The physical stopping distance, full race, truck calibration, four concurrent links and 2015 Intel Mac with TV still need hands-on trials.
+**Validation** — A wired DualShock 4 and Ground Shock responded on Apple Silicon. Big Bang, Nuke and Guardian logs provided optical and wheel reports for a six-piece oval. Its replay exercises missed readings and repeated IDs. Automated race trials used simulated vehicles. The physical stopping distance, full race, truck calibration, four concurrent links and 2015 Intel Mac with TV still need hands-on trials.
 
 ## Terminal options
 
