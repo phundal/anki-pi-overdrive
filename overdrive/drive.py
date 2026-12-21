@@ -116,7 +116,7 @@ class Drive:
             return
         if self.automatic:
             if brake > DEAD_ZONE:
-                self.fault("Formation stopped by brake. Check all vehicles.")
+                self.fault("Automatic drive stopped by brake. Check all vehicles.")
             return
         demand = max(0.0, min(1.0, (throttle - DEAD_ZONE) / (1.0 - DEAD_ZONE)))
         target = 0 if brake > DEAD_ZONE else 10 * round(wire.MAX_SPEED * demand / 10)

@@ -22,6 +22,8 @@ KEYS = {
     pg.K_RETURN: "confirm", pg.K_BACKSPACE: "release",
     pg.K_UP: "up", pg.K_DOWN: "down", pg.K_LEFT: "left", pg.K_RIGHT: "right",
 }
+CALIBRATION_KEYS = {pg.K_c: "prepare", pg.K_m: "mark"}
+SLOTS = (pg.K_1, pg.K_2, pg.K_3, pg.K_4)
 PAD_ERRORS = (pg.error, RuntimeError)
 
 
@@ -78,7 +80,11 @@ class Inputs:
                 player.sample(gas if self.active else 0, brake if self.active else 0, now)
             except PAD_ERRORS:
                 self.remove(instance)
-        if self.console.keyboard:
+        if self.console.calibrate:
+            for p in self.console.players:
+                if p.pad == "Keyboard":
+                    p.sample(0, 0, now)
+        elif self.console.keyboard:
             held = pg.key.get_pressed()
             p = self.console.players[0]
             p.sample(float(self.active and held[pg.K_UP]), float(self.active and held[pg.K_DOWN]), now)
@@ -99,6 +105,12 @@ class Inputs:
             self.sample()
         elif event.type == pg.CONTROLLERBUTTONDOWN:
             action = ACTIONS.get(event.button)
+            if self.console.calibrate and event.button == pg.CONTROLLER_BUTTON_RIGHTSHOULDER:
+                action = "prepare"
+            if self.console.calibrate and action == "confirm":
+                test = self.console.race
+                if test.phase == "Sampling" or (test.phase == "Complete" and monotonic()-test.since < 2):
+                    action = "mark"
             if action == "stop":
                 self.console.stop_all()
             elif action and self.active and event.instance_id in self.pads:
@@ -108,6 +120,18 @@ class Inputs:
                 self.console.stop_all()
             elif event.key == pg.K_s:
                 self.console.scan()
+            elif self.console.calibrate and self.active:
+                c = self.console
+                if event.key in SLOTS:
+                    p = c.players[SLOTS.index(event.key)]
+                    if c.race.phase in ("Sampling", "Complete"):
+                        c.command(p, "mark")
+                    elif c.race.phase == "Lobby":
+                        c.focus = p
+                else:
+                    action = CALIBRATION_KEYS.get(event.key, KEYS.get(event.key))
+                    if action:
+                        c.command(c.focus, action)
             elif self.console.keyboard and event.key in KEYS and self.active:
                 self.console.command(self.console.players[0], KEYS[event.key])
 

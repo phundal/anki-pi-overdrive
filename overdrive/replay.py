@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import protocol as w
+from .analysis import Trial, slot_summary
 from .track import Circuit, Navigator, Pass
 
 
@@ -22,6 +23,8 @@ class Replay:
     starts: int = 0
     grid_stops: int = 0
     phase: str = ""
+    trials: list[Trial] = field(default_factory=list)
+    plan: tuple[int, int] = (0, 0)
 
     def stop(self):
         if self.run and self.run.pending:
@@ -33,6 +36,22 @@ class Replay:
             self.phase = value
             if self.run and value == "Scanning":
                 self.run = Navigator(park=True)
+                self.trials[-1].phase = value
+            elif self.run and value == "Racing":
+                self.trials[-1].phase = value
+            return
+        if event == "trial":
+            laps, speed = value.split()
+            self.plan = int(laps), int(speed)
+            return
+        if event in ("observed", "detected", "trial_end") and self.trials:
+            trial = self.trials[-1]
+            if event == "observed":
+                trial.marks.append(now)
+            elif event == "detected":
+                trial.live += 1
+            else:
+                trial.outcome = value
             return
         if event in ("claim", "released", "lost", "armed"):
             self.stop()
@@ -41,7 +60,9 @@ class Replay:
                 self.telemetry = w.Telemetry()
             if event == "armed" and value == "yes":
                 self.starts += 1
-                self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown"),
+                self.trials.append(Trial(now, self.name, self.phase or "Drive", *self.plan))
+                self.plan = (0, 0)
+                self.run = Navigator(self.track, staged=self.phase in ("Formation", "Countdown", "Sampling"),
                                      park=self.phase == "Formation")
             return
         if event != "rx":
@@ -60,17 +81,29 @@ class Replay:
                 continue
             if not self.run:
                 continue
+            trial = self.trials[-1]
+            sample = None
             try:
+                if op == 0x27:
+                    trial.position(t, now)
+                else:
+                    sample = trial.boundary(t, now, self.run)
                 if self.run.last_fix is not None and now - self.run.last_fix > 2:
                     raise ValueError("optical gap over two seconds")
                 cross = self.run.position(t) if op == 0x27 else self.run.transition(t)
                 if cross:
                     self.track = self.run.circuit
+                    trial.layout = self.track.description
                     if self.run.park:
                         self.grid_stops += 1
                     else:
                         self.passes.append(cross)
+                        trial.passes.append(cross)
             except ValueError as exc:
+                if sample is None:
+                    sample = dict(trial.current, at_s=round(now, 4), slot=self.run.index)
+                    trial.samples.append(sample)
+                sample["error"] = str(exc)
                 self.reviews.append(f"{now:.3f}s · {exc}")
                 self.stop()
 
@@ -86,6 +119,10 @@ class Replay:
         else:
             lines.append("No complete, verified map from this capture.")
         lines.extend(f"  Review  {msg}" for msg in self.reviews)
+        for i, trial in enumerate(self.trials, 1):
+            if trial.target:
+                lines.extend(trial.summary(i))
+                lines.extend(slot_summary(trial))
         return "\n".join(lines)
 
 

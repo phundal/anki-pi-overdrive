@@ -59,6 +59,47 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             font.cache_clear()
             pg.quit()
 
+    async def test_calibration_keys_start_mark_and_stop_on_focus_loss(self):
+        pg.display.init()
+        pg.font.init()
+        pg.display.set_mode(SIZE)
+        log = []
+        c = Console(True, lambda *row: log.append(row), calibrate=True)
+        controls = Inputs(c)
+
+        def tap(key):
+            controls.event(pg.event.Event(pg.KEYDOWN, key=key))
+
+        try:
+            tap(pg.K_2)
+            tap(pg.K_DOWN)
+            tap(pg.K_RETURN)
+            p = c.players[1]
+            async with asyncio.timeout(3):
+                while not p.drive.ready:
+                    await asyncio.sleep(.01)
+            controls.sample()
+            tap(pg.K_c)
+            self.assertFalse(p.drive.armed)
+            tap(pg.K_RETURN)
+            self.assertTrue(p.drive.automatic)
+            self.assertEqual(p.drive.target, 300)
+            tap(pg.K_2)
+            self.assertEqual(len(c.race.marks[2]), 1)
+            self.assertEqual(c.race.entries[2].laps, 0)
+            Display().draw(c)
+            controls.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+            self.assertEqual(p.drive.target, 0)
+            tap(pg.K_c)
+            tap(pg.K_RETURN)
+            self.assertFalse(p.drive.armed)
+            self.assertTrue(any(kind == "trial_end" for tag,kind,value in log))
+        finally:
+            await c.shutdown()
+            controls.close()
+            font.cache_clear()
+            pg.quit()
+
     @unittest.skipUnless(LIBRARY.is_file(), "Virtual pad test uses the macOS pygame wheel")
     async def test_four_virtual_controllers_mixed_fleet_and_hot_unplug(self):
         sdl = ctypes.CDLL(str(LIBRARY))

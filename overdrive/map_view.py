@@ -92,14 +92,15 @@ def draw_map(s, rect, tiles, markers=(), grid=False):
 def race_panel(s, c, now):
     r = c.race
     scanning = r.phase == "Scanning"
+    learning = r.phase == "Sampling" and not r.track
     course = None if scanning else r.track
-    if scanning:
-        nav = r.entries[r.scout].course
+    if scanning or learning:
+        nav = r.entries[r.scout if scanning else r.roster[0]].course
         tiles = [a for a in nav.scan if a.kind != "A"]
     else:
         tiles = course.tiles
     box(s, 413, 98, 835, 419, CARD)
-    tag(s, "LIVE SCAN" if scanning else "TRACK MAP", 440, 121, MINT)
+    tag(s, "LIVE SCAN" if scanning or learning else "TRACK MAP", 440, 121, MINT)
     text(s, f"{len(tiles)} PIECES", 1219, 121, 16, MUTED, "mono", right=True)
     markers = []
     if course:
@@ -123,6 +124,8 @@ def race_panel(s, c, now):
     draw_map(s, pg.Rect(433,144,575,354), tiles, markers, r.phase in ("Lineup","Countdown"))
     box(s, 1017, 161, 1, 319, BORDER, 0)
     p = c.players[r.scout-1] if scanning else c.focus
+    if r.phase in ("Sampling", "Complete") and p.number not in r.entries:
+        p = c.players[r.roster[0]-1]
     d = p.drive
     t = d.telemetry if d else None
     hue = COLORS[p.number-1]
@@ -138,7 +141,10 @@ def race_panel(s, c, now):
         title, detail = "GO", "Take control"
     elif p.number in r.entries:
         e = r.entries[p.number]
-        if r.phase == "Racing":
+        if r.phase in ("Sampling", "Complete"):
+            title, detail = f"{e.laps}/{r.laps}", "Detected laps"
+            text(s, f"Observer marks   {len(r.marks[p.number])}", 1040, 349, 17, MUTED)
+        elif r.phase == "Racing":
             title, detail = f"{e.laps}/{r.laps}", "Laps complete"
         elif r.phase in ("Formation","Lineup"):
             title, detail = e.lane+1 if e.lane is not None else "–", "Grid lane"
@@ -153,7 +159,7 @@ def race_panel(s, c, now):
         text(s, "–" if speed is None else speed, 1040, 389, 28, TEXT, "bold")
         tag(s, "MM/S", 1129, 399)
         tag(s, f"{t.reports} FIXES", 1040, 441, MUTED)
-    if any(m[2] for m in markers) and r.phase in ("Racing","Formation"):
+    if any(m[2] for m in markers) and r.phase in ("Racing","Formation","Sampling"):
         tag(s, "GRAY = LAST KNOWN", 1040, 470, AMBER)
     elif p.number in r.entries and r.entries[p.number].recovered:
         tag(s, f"{r.entries[p.number].recovered} RECOVERED", 1040, 470, AMBER)

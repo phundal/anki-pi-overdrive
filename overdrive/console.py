@@ -8,6 +8,7 @@ from functools import partial
 from time import monotonic
 
 from . import discovery, simulator
+from .calibration import Calibration
 from .drive import Drive
 from .race import Race
 
@@ -31,9 +32,11 @@ class Player:
 
 
 class Console:
-    def __init__(self, demo=False, trace=None, *, pads_only=False, race=False, laps=5):
+    def __init__(self, demo=False, trace=None, *, pads_only=False, race=False, laps=5,
+                 calibrate=False, speed=300):
         self.demo = demo
-        self.keyboard = demo and not pads_only
+        self.calibrate = calibrate
+        self.keyboard = demo and not pads_only and not calibrate
         self.trace = trace
         self.players = [Player(n) for n in range(1, 5)]
         self.focus = self.players[0]
@@ -45,6 +48,10 @@ class Console:
         self.warning = False
         self.scan_complete = False
         self.race = Race(self, laps) if race else None
+        if calibrate:
+            self.race = Calibration(self, laps, speed)
+            for p in self.players:
+                p.pad = "Keyboard"
         if self.keyboard:
             self.focus.pad = "Keyboard"
         if demo:
@@ -58,7 +65,8 @@ class Console:
         LOG.info(message)
 
     def attach(self, name):
-        player = next((p for p in self.players if not p.pad and not p.drive), None)
+        player = next((p for p in self.players if not p.drive and
+                       (not p.pad or self.calibrate and p.pad == "Keyboard")), None)
         if player:
             player.pad = name
             self.focus = player
@@ -71,14 +79,17 @@ class Console:
             self.stop_all(f"Player {player.number} unplugged. Check vehicles before re-arming.")
         if player.drive:
             player.drive.close()
-        player.pad = ""
+        player.pad = "Keyboard" if self.calibrate else ""
         player.gas = player.brake = 0
 
     def owner(self, vehicle):
         return next((p for p in self.players if p.drive and p.drive.vehicle.key == vehicle.key), None)
 
     def stop_all(self, reason=None):
-        if self.race:
+        if self.calibrate:
+            reason = reason or "Test stopped. Check all vehicles before starting again."
+            self.race.cancel(reason)
+        elif self.race:
             self.race.reset()
             reason = reason or "Race stopped. Check all vehicles before a new formation lap."
         for player in self.players:
@@ -103,7 +114,7 @@ class Console:
             for p in self.players:
                 p.cursor = 0
             if cars:
-                self.tell(f"Found {len(cars)}. Select a vehicle with your controller.")
+                self.tell(f"Found {len(cars)}. Select a vehicle.")
             else:
                 self.tell("No vehicles found. Wake a vehicle, close other car apps and rescan.", True)
         except Exception as exc:
@@ -117,6 +128,9 @@ class Console:
             self.tell("Plug in a controller with a USB data cable.", True)
             return
         if self.scanner:
+            return
+        if self.calibrate and self.race.phase in ("Test setup", "Complete"):
+            self.race.confirm(player)
             return
         if player.drive:
             if self.race:
@@ -162,6 +176,10 @@ class Console:
             self.trace(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
         if action == "stop":
             self.stop_all()
+        elif action == "prepare" and self.calibrate:
+            self.race.prepare()
+        elif action == "mark" and self.calibrate:
+            self.race.mark(p)
         elif action == "scan":
             self.scan()
         elif action == "map" and self.race:
@@ -197,6 +215,8 @@ class Console:
             self.race.poll()
 
     async def shutdown(self):
+        if self.calibrate and self.race.phase in ("Scanning", "Sampling"):
+            self.stop_all("Session closed by operator.")
         tasks = []
         if self.scanner:
             self.scanner.cancel()

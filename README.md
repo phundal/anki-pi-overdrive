@@ -1,6 +1,6 @@
 # Trackside · Anki Overdrive on Mac
 
-Use **Trackside.command** for a free drive and **Race.command** for track scanning and racing. Try one wired DualShock 4 and a regular car first. Repeat with a truck before trying more drivers. Up to four drivers can claim separate vehicles.
+Use **Trackside.command** for a free drive, **Calibrate.command** for [autonomous data collection](#collect-calibration-data) and **Race.command** for racing. Try one wired DualShock 4 and a regular car first. Repeat with a truck before trying more drivers. Up to four drivers can claim separate vehicles.
 
 **Before using the laptop** check About This Mac. For a 15-inch Mid 2015 MacBook Pro, check [Apple’s battery recall](https://support.apple.com/15-inch-macbook-pro-battery-recall). If the serial number is eligible, Apple says to stop using the Mac until the battery is serviced.
 
@@ -14,6 +14,19 @@ Use **Trackside.command** for a free drive and **Race.command** for track scanni
 ![Simulated car and three trucks in the drive test](docs/test-drive.png)
 
 The screenshot shows illustrative vehicles and readings. Your garage is populated by the latest scan. The road shows the selected vehicle’s estimated lane. The number above the throttle bars comes from reported speed. The target is the speed requested by the controller.
+
+## Collect calibration data
+
+**Calibrate.command** runs one to four vehicles at a fixed speed while you watch the track. The Mac keyboard is sufficient. Opening the app or connecting a vehicle leaves the motors disarmed. The default is five detected laps per vehicle at 300 mm/s. Try `./Calibrate.command --demo --laps 3 --speed 250` for a simulated trial without Bluetooth.
+
+![Simulated Big Bang on a three-lap calibration run](docs/calibration.png)
+
+1. Put one car on the start straight before the stripe, facing the normal direction. In hardware mode press **S** to discover vehicles. Use **Up / Down** to select the car and **Return** to connect. Check its lights and wait for Ready.
+2. Press **C** to review the test. **Return starts all connected vehicles.** Stay clear and keep watching them. The first complete solo circuit builds the map and counts toward the test target. No controller input is needed for throttle or steering.
+3. Tap **1** as P1 physically returns to the stripe each lap. Skip the initial departure. Watch the car when marking. The observer count stays separate from Trackside's detections.
+4. Each vehicle receives a stop request once its target is confirmed, possibly beyond the stripe. **Space stops all vehicles at any time.** Wait for a physical stop before reaching onto the track. Press **Esc** to quit and generate the report in `logs/`.
+
+The [calibration guide](docs/CALIBRATION.md) covers multiple cars, controller buttons, timing limits, repeatable trials and interpreting the exported data.
 
 ## Start a race from the line
 
@@ -42,6 +55,7 @@ Open **Last Report.command** to review the latest hardware session. To reconstru
 
 ```sh
 ./Trackside.command --report logs/trial.csv --map-output logs/trial-map.png
+./Trackside.command --report logs/trial.csv --analysis-output logs/trial-analysis
 ```
 
 Reports run offline. The text includes all vehicles, the ordered track, elapsed line and confirmation times, and crossings held for review. The PNG shows the vehicle with the most supported circuits. A free-drive capture needs a complete clean circuit starting at the start straight to establish its map. Scan and formation stops are listed separately. Practice circuits are shown separately from any race result.

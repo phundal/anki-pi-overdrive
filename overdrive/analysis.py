@@ -1,0 +1,156 @@
+"""Offline evidence for tuning. No feedback from observer marks to the car."""
+from __future__ import annotations
+
+import csv
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from statistics import mean, median
+
+from .track import Pass, wheel_kind
+
+MATCH_SECONDS = 1.25
+
+
+@dataclass
+class Trial:
+    start: float
+    name: str
+    phase: str
+    target: int = 0
+    speed: int = 0
+    marks: list[float] = field(default_factory=list)
+    passes: list[Pass] = field(default_factory=list)
+    samples: list[dict] = field(default_factory=list)
+    live: int = 0
+    outcome: str = ""
+    layout: str = ""
+    last_fix: float | None = None
+    gap: float = 0
+    fixes: int = 0
+    speeds: list[int] = field(default_factory=list)
+    current: dict = field(default_factory=dict)
+
+    def position(self, t, now):
+        self.fixes += 1
+        if self.last_fix is not None:
+            self.gap = max(self.gap, now - self.last_fix)
+        self.last_fix = now
+        self.speeds.append(t.measured)
+        s = self.current
+        s["fixes"] = s.get("fixes", 0) + 1
+        s.update(piece=t.piece, lane=1+t.lane if t.lane is not None else "",
+                 location=t.location, flags=t.flags, speed_mm_s=t.measured)
+
+    def boundary(self, t, now, nav):
+        if nav.last_exit is not None and now-nav.last_exit < .12 and t.wheels == nav.last_raw:
+            return None
+        item, self.current = self.current, {}
+        try:
+            kind = wheel_kind(t.wheels)
+        except ValueError:
+            kind = "?"
+        left, right = t.wheels or ("", "")
+        item.update(at_s=round(now, 4), slot=nav.index, fixes=item.get("fixes", 0),
+                    expected=nav.expected.piece if nav.expected else None,
+                    geometry=kind, left_cm=left, right_cm=right,
+                    first_exit=int(not self.samples))
+        self.samples.append(item)
+        return item
+
+    def compare(self):
+        # A missed mark must not misalign every later pair. Match nearby
+        # timestamps once, starting with the smallest absolute difference.
+        candidates = sorted((abs(obs - p.at), i, j)
+                            for i, p in enumerate(self.passes)
+                            for j, obs in enumerate(self.marks)
+                            if abs(obs - p.at) <= MATCH_SECONDS)
+        pairs, used = {}, set()
+        for _, i, j in candidates:
+            if i not in pairs and j not in used:
+                pairs[i] = self.marks[j]
+                used.add(j)
+        return pairs, [m for j, m in enumerate(self.marks) if j not in used]
+
+    def summary(self, number):
+        lines = [f"Trial {number} · {self.name} · requested {self.target} laps at {self.speed} mm/s",
+                 f"  Live {self.live} · replay {len(self.passes)} · {self.outcome or 'no end event'}"]
+        if self.layout:
+            lines.append(f"  Route {self.layout}")
+        if self.speeds:
+            lines.append(f"  Median speed {median(self.speeds):g} mm/s · largest fix gap {self.gap:.3f}s")
+        if self.passes:
+            delays = [round((p.confirmed_at-p.at)*1000) for p in self.passes]
+            optical = sum(p.evidence == "optical" for p in self.passes)
+            lines.append(f"  {optical} optical · {len(delays)-optical} recovered · "
+                         f"confirmation delay {median(delays):g} ms median, {max(delays)} ms max")
+        if self.marks:
+            pairs, extra = self.compare()
+            lines.append(f"  Observer match within {MATCH_SECONDS}s · {len(pairs)} paired · "
+                         f"{len(extra)} marks only · {len(self.passes)-len(pairs)} detections only")
+            direct = sum(self.passes[i].evidence == "optical" for i in pairs)
+            lines.append(f"  Paired observations · {direct} direct · {len(pairs)-direct} recovered")
+            if extra:
+                lines.append("  Inspect marks at " + ", ".join(f"{t:.3f}s" for t in extra))
+            if len(pairs) != len(self.passes):
+                lines.append("  Check detections without marks against your observation notes.")
+        else:
+            lines.append("  No observer marks. Detection accuracy is unverified.")
+        return lines
+
+    def lap_rows(self):
+        pairs, extra = self.compare()
+        last = None
+        for i, p in enumerate(self.passes):
+            obs = pairs.get(i)
+            yield dict(lap=i+1, line_s=round(p.at, 4), evidence=p.evidence,
+                       interval_s=round(p.at-last, 4) if last is not None else None,
+                       confirmation_ms=round(1000*(p.confirmed_at-p.at)),
+                       missed_sections=p.missed,
+                       observer_s=round(obs, 4) if obs is not None else None,
+                       observer_minus_line_ms=round(1000*(obs-p.at)) if obs is not None else None,
+                       match="paired" if obs is not None else "detection only" if self.marks else "unmarked")
+            last = p.at
+        for obs in extra:
+            yield dict(observer_s=round(obs, 4), match="mark only")
+
+
+def slot_summary(trial):
+    groups = defaultdict(list)
+    for s in trial.samples:
+        if "error" not in s and s["slot"] is not None and not s["first_exit"]:
+            groups[s["slot"]].append(s)
+    if not groups:
+        return []
+    lines = ["  Slot  ID  Exits  Missing ID  Mean L/R cm"]
+    for slot, samples in sorted(groups.items()):
+        piece = next((s["expected"] or s.get("piece") for s in samples if s["expected"] or s.get("piece")), "?")
+        misses = sum(not s["fixes"] for s in samples)
+        valid = [s for s in samples if s["left_cm"] != ""]
+        wheels = (f"{mean(s['left_cm'] for s in valid):.1f}/{mean(s['right_cm'] for s in valid):.1f}"
+                  if valid else "—")
+        lines.append(f"  {slot:4} {piece:3} {len(samples):6} {misses:11}  {wheels}")
+    return lines
+
+
+def write_analysis(directory, sessions, report):
+    """Export per-trial data in a fresh directory beside the raw recording."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=False)
+    common = "tag name run phase target_laps target_mm_s".split()
+    with (directory/"sections.csv").open("x", newline="", encoding="utf-8") as sf, \
+         (directory/"laps.csv").open("x", newline="", encoding="utf-8") as lf:
+        sections = csv.DictWriter(sf, common + ("at_s slot expected piece geometry fixes lane "
+                                  "location flags speed_mm_s left_cm right_cm first_exit error").split())
+        laps = csv.DictWriter(lf, common + ("lap line_s interval_s evidence confirmation_ms "
+                              "missed_sections observer_s observer_minus_line_ms match").split())
+        sections.writeheader()
+        laps.writeheader()
+        for tag, session in sessions.items():
+            for number, trial in enumerate(session.trials, 1):
+                info = dict(tag=tag, name=trial.name, run=number, phase=trial.phase,
+                            target_laps=trial.target or "", target_mm_s=trial.speed or "")
+                sections.writerows(info | sample for sample in trial.samples)
+                laps.writerows(info | row for row in trial.lap_rows())
+    (directory/"summary.txt").write_text(report+"\n", encoding="utf-8")
+    return directory

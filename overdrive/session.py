@@ -15,7 +15,8 @@ from .protocol import Telemetry, frames
 class Recorder:
     def __init__(self, path, demo):
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        self.path = path or Path("logs") / f"drive-{stamp}.csv"
+        prefix = "demo" if demo else "drive"
+        self.path = path or Path("logs") / f"{prefix}-{stamp}.csv"
         self.mode = "simulation" if demo else "hardware"
         self.start = monotonic()
         self.failed = False

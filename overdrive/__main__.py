@@ -36,7 +36,7 @@ async def window(console, fullscreen=False, display=0):
     try:
         pg.display.init()
         pg.font.init()
-        mode = "Race" if console.race else "Drive test"
+        mode = "Calibration" if console.calibrate else "Race" if console.race else "Drive test"
         pg.display.set_caption(f"Trackside  /  {mode}" + ("  /  Simulator" if console.demo else ""))
         sizes = pg.display.get_desktop_sizes()
         if display not in range(len(sizes)):
@@ -109,46 +109,70 @@ async def window(console, fullscreen=False, display=0):
     return 0
 
 
+def report(path, output=None, image=None):
+    from .analysis import write_analysis
+    from .replay import reconstruct
+    sessions = reconstruct(path)
+    summary = "\n".join([summarize(path), *(s.summary() for s in sessions.values())])
+    print(summary)
+    best = max((s for s in sessions.values() if s.track), key=lambda s: len(s.passes), default=None)
+    if output:
+        write_analysis(output, sessions, summary)
+        print(f"Saved summary.txt, laps.csv and sections.csv in {output}")
+        if best and not image:
+            image = output / "track.png"
+    if image:
+        from .map_view import save_review
+        if best is None:
+            raise ValueError("No complete track to draw.")
+        if image.suffix.lower() != ".png" or image.exists():
+            raise ValueError("Choose a new .png output file.")
+        save_review(best, image)
+        print(f"Saved map at {image}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(prog="Trackside", description="Trackside · Overdrive vehicle diagnostics")
     parser.add_argument("--demo", action="store_true", help="use simulated vehicles only, keyboard in P1")
     parser.add_argument("--pads-only", action="store_true", help="free P1 for a controller in demo mode")
-    parser.add_argument("--race", action="store_true", help="run an automatic formation lap and line start")
-    parser.add_argument("--laps", type=int, default=5, help="number of scored laps in race mode (default 5)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--race", action="store_true", help="run an automatic formation lap and line start")
+    modes.add_argument("--calibrate", action="store_true", help="supervised fixed-speed runs with observer marks")
+    parser.add_argument("--speed", type=int, help="calibration speed in mm/s (200–300, default 300)")
+    parser.add_argument("--laps", type=int, default=5, help="race or calibration lap target (default 5)")
     parser.add_argument("--scan", action="store_true", help="list nearby vehicles and exit without connecting")
     parser.add_argument("--log", type=Path, help="new CSV file for a drive test (default for live tests: logs/)")
     parser.add_argument("--report", type=Path, help="summarize a saved drive test without using Bluetooth")
     parser.add_argument("--map-output", type=Path, help="save a PNG of the best reconstructed track with --report")
+    parser.add_argument("--analysis-output", type=Path, help="export lap and section data to a new folder with --report")
     parser.add_argument("--fullscreen", action="store_true", help="open full screen")
     parser.add_argument("--display", type=int, default=0, help="screen number, starting at 0")
     args = parser.parse_args()
-    if args.map_output and not args.report:
-        parser.error("--map-output needs --report and a Trackside CSV.")
+    if (args.map_output or args.analysis_output) and not args.report:
+        parser.error("Output options need --report and a Trackside CSV.")
+    if args.speed is not None and not args.calibrate:
+        parser.error("--speed applies to --calibrate only.")
+    if args.calibrate and (args.laps > 20 or args.speed is not None and not 200 <= args.speed <= 300):
+        parser.error("Use 1–20 laps and 200–300 mm/s to calibrate.")
     if args.laps < 1:
         parser.error("Choose at least one scored lap.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         if args.report:
-            print(summarize(args.report))
-            from .replay import reconstruct
-            sessions = reconstruct(args.report)
-            for session in sessions.values():
-                print(session.summary())
-            if args.map_output:
-                from .map_view import save_review
-                best = max((s for s in sessions.values() if s.track), key=lambda s: len(s.passes), default=None)
-                if best is None:
-                    raise ValueError("No complete track to draw.")
-                if args.map_output.suffix.lower() != ".png" or args.map_output.exists():
-                    raise ValueError("Choose a new .png output file.")
-                save_review(best, args.map_output)
-            return 0
+            return report(args.report, args.analysis_output, args.map_output)
         if args.scan:
             return asyncio.run(list_vehicles(args.demo))
-        context = Recorder(args.log, args.demo) if args.log or not args.demo else nullcontext()
+        context = Recorder(args.log, args.demo) if args.log or not args.demo or args.calibrate else nullcontext()
         with context as trace:
-            console = Console(args.demo, trace, pads_only=args.pads_only, race=args.race, laps=args.laps)
-            return asyncio.run(window(console, args.fullscreen, args.display))
+            console = Console(args.demo, trace, pads_only=args.pads_only, race=args.race, laps=args.laps,
+                              calibrate=args.calibrate, speed=args.speed or 300)
+            status = asyncio.run(window(console, args.fullscreen, args.display))
+        if args.calibrate:
+            if trace.failed:
+                print("Recording was interrupted. Treat the exported data as incomplete.", file=sys.stderr)
+            report(trace.path, trace.path.with_name(trace.path.stem + "-analysis"))
+        return status
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
