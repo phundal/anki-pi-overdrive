@@ -103,24 +103,27 @@ def bumper_controls(view, race, p, y):
 
 def race_panel(view, c, now):
     s = view.canvas
-    r = c.race
+    r = c.mapper
     scanning = r.phase == "Scanning"
-    learning = r.phase == "Sampling" and not r.track
     course = None if scanning else r.track
-    if scanning or learning:
-        nav = r.entries[r.scout if scanning else r.roster[0]].course
+    if scanning:
+        nav = r.entries[r.scout].course
         tiles = [a for a in nav.scan if a.kind != "A"]
     else:
         tiles = course.tiles
     box(s, 413, 98, 835, 419, CARD)
     lobby = not c.calibrate and r.phase == "Lobby"
     label = "SHARED TRACK   /   " + r.method.upper() if lobby else "TRACK MAP"
-    tag(s, "LIVE SCAN" if scanning or learning else label, 440, 121, MINT)
+    tag(s, "LIVE SCAN" if scanning else label, 440, 121, MINT)
     detail = f"{len(tiles)} PIECES"
     if not scanning and not c.calibrate:
         detail = f"RACE LIMIT  {c.speed_limit} MM/S   /   {detail}"
     text(s, detail, 1219, 121, 16, MUTED, "mono", right=True)
     markers = []
+    if scanning and tiles:
+        # The last verified exit is the only known point on a partial map.
+        end = Circuit.layout(tiles)[-1]
+        markers.append((r.scout, Circuit.coordinate(end, 1), False))
     if course:
         for q in r.drivers:
             entry = r.entries.get(q.number)

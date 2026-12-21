@@ -11,6 +11,7 @@ from overdrive.race import brake_delay
 from overdrive.replay import Replay
 from overdrive.saved_track import TrackStore
 from overdrive.track import Navigator
+from tests import confirm_map
 from tests.test_mapping import SIX, make_map, run, sequence
 from tests.test_race import boundary, code
 
@@ -23,7 +24,7 @@ class BumperTests(unittest.TestCase):
         self.log = []
         self.c = Console(race=True, quick=True, trace=lambda *r: self.log.append((self.now, *r)))
         self.r = self.c.race
-        self.r.track = make_map()
+        confirm_map(self.c)
         self.p = self.add("car", 12)
         self.d = self.p.drive
 

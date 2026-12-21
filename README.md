@@ -6,7 +6,7 @@ Double-click **Trackside.command** to open the Home menu. Choose **Race**, **Fre
 
 Use the mouse, or navigate with the arrows or D-pad. **Return** or **Cross** moves through settings and activates the selected button. Use **Left / Right** to adjust a setting and **Esc** or **Circle** to back out of a submenu. **F** toggles full screen. Home and Reports work offline.
 
-During a session, click **Home**, press **Esc** or use **Share** on the controller. Trackside requests a stop, releases the vehicles and closes the log. The next session starts with a fresh garage. Race and Calibration share a saved track across restarts. Always verify the cars have stopped before touching them. Click **Quit** on Home to close Trackside.
+During a session, click **Home**, press **Esc** or use **Share** on the controller. Trackside requests a stop, releases the vehicles and closes the log. The next session starts with a fresh garage. Race, Free drive and Calibration share a saved track across restarts. Always verify the cars have stopped before touching them. Click **Quit** on Home to close Trackside.
 
 **Before using the laptop** check About This Mac. For a 15-inch Mid 2015 MacBook Pro, check [Apple’s battery recall](https://support.apple.com/15-inch-macbook-pro-battery-recall). If the serial number is eligible, Apple says to stop using the Mac until the battery is serviced.
 
@@ -14,12 +14,29 @@ During a session, click **Home**, press **Esc** or use **Share** on the controll
 
 1. Clone this repository or extract the ZIP into a writable folder. Keep all files together. The Mac needs Python 3.11. If it’s missing, use the macOS 64-bit universal2 installer on the [Python 3.11.9 release page](https://www.python.org/downloads/release/python-3119/). If you use that installer, run its **Install Certificates.command** once from Applications → Python 3.11.
 2. Double-click **Trackside.command**. The first launch downloads the pinned packages into a private `.venv` in this folder. Choose **Free drive → Simulator → Keyboard P1 → Open free drive**. Look for the orange **SIMULATOR** indicator.
-3. Wait for **Ready**. With the arrows released, press **Return**. Hold **Up** for throttle, **Down** to brake and tap **Left** or **Right** to change lanes while moving. **Space** stops everyone. Use **Backspace** to release a vehicle, **Up/Down** to select another and **Return** to connect. **Esc** returns Home.
-4. Plug in a wired DualShock 4. Choose **Free drive → Real cars → Open free drive**. Check for **BLUETOOTH LE**. Press **Triangle** or **S** to scan. Connect the TV over HDMI and mirror the Mac display, then press **F** for full screen. See the [first drive checklist](docs/FIRST-DRIVE.md).
+3. Complete the [track check](#check-the-track). For your first keyboard simulation, wait for **Ready**, press **T** to review the scan and **Return** to start it. Choose **Use this track** when the map is complete. With the arrows released, press **Return** again to arm. Hold **Up** for throttle, **Down** to brake and tap **Left** or **Right** to change lanes while moving. **Space** stops everyone. Use **Backspace** to release a vehicle, **Up/Down** to select another and **Return** to connect. **Esc** returns Home.
+4. Plug in a wired DualShock 4. Choose **Free drive → Real cars → Open free drive**. Check for **BLUETOOTH LE**. Complete the track check for real cars. Connect the TV over HDMI and mirror the Mac display, then press **F** for full screen. See the [first drive checklist](docs/FIRST-DRIVE.md).
 
 ![Simulated car and three trucks in the drive test](docs/test-drive.png)
 
 The screenshot shows illustrative vehicles and readings. Your garage is populated by the latest scan. The road shows the selected vehicle’s estimated lane. The number above the throttle bars comes from reported speed. **Target** shows the current request and the selected limit.
+
+## Check the track
+
+Race, Free drive and Calibration start with the same check. When **Saved track** appears, compare the piece count, shape, start stripe and direction arrows with the physical loop. Trackside relies on your confirmation to know whether the layout has changed. If it matches, choose **Use this track** with the mouse, **Cross** or **Return**. This keeps the motors disarmed and skips the scan.
+
+![Track check showing the saved oval, direction arrows and start stripe](docs/track-check.png)
+
+For a new layout or a change of direction, choose **Rescan track**. With no saved map, Trackside starts at the scout selection screen.
+
+1. Choose **Find cars** or press **Triangle** or **S** to find nearby vehicles. Select one in the garage and connect it. Keyboard practice connects a simulated vehicle automatically.
+2. Put only the scout on the track, just before the stripe, facing from 34 toward 33. Choose **Review scan**, **Square** or **T**. Release both triggers and clear the track.
+3. **Start scan** or **Cross** starts movement. In keyboard practice or calibration you can use **Return**. Watch the map fill in. The numbered marker shows the last verified piece exit. **Space**, **Options** or **L2** stops the scan.
+4. Check that the scout has stopped. Inspect the completed map and choose **Use this track** to save it and continue. The scout stays connected. The scan counts as zero race and calibration laps.
+
+![A simulated Free drive scan with four pieces identified](docs/live-track-scan.png)
+
+A cancelled, failed or unconfirmed scan leaves the previous saved map intact. Real cars and the simulator use separate maps under `.trackside/`. In Free drive and Calibration, choose **Track map** while stopped to check the map again. Race displays it in the lobby.
 
 ## Choose a driving speed
 
@@ -37,13 +54,13 @@ After a run, open **Reports** to compare each car's median reported speed with t
 
 ## Collect calibration data
 
-On Home, choose **Calibration**, select **Real cars** or **Simulator** and click **Open calibration**. Each session has its own recording.
+On Home, choose **Calibration**, select **Real cars** or **Simulator** and click **Open calibration**. Complete the [track check](#check-the-track) to reach Run settings. Each session has its own recording.
 
 ![Calibration settings for simulated Big Bang](docs/calibration-settings.png)
 
 1. Set **Laps per car** (1–20) and **Speed** (200–300 mm/s). Drag the sliders or use the − and + buttons for single steps. **Restore defaults** selects five laps at 300 mm/s.
-2. Place one car before the stripe. Click **Find cars**, select it in the garage and click **Connect P1**. Confirm its lights. Connecting leaves the motors disarmed.
-3. Click **Review run**. Check the settings, vehicles and starting positions. **Back** lets you edit them. Clear the track. **Start run** sends the movement request to every connected car. The first complete solo circuit counts toward the target and learns the track if there is no saved map.
+2. Place one car before the stripe. If it is not already connected, click **Find cars**, select it in the garage and click **Connect P1**. Confirm its lights. Connecting leaves the motors disarmed.
+3. Click **Review run**. Check the settings, vehicles and starting positions. **Back** lets you edit them. Clear the track. **Start run** sends the movement request to every connected car. Even a solo test uses the confirmed track.
 4. Click **Mark P1** or tap **1** each time the car returns to the stripe. Skip the initial departure. Your observations are independent of the detector.
 5. Each vehicle receives a stop request at its target. **Stop** or **Space** requests a stop for everyone. Verify a physical stop before touching a car. **New test** keeps your settings for another trial. Click **Home** to export the analysis, then open **Reports** to read it.
 
@@ -60,9 +77,8 @@ Choose **Race → Real cars** or **Race → Simulator**, set **Scored laps**, ch
 ### One scout for the whole grid
 
 1. Set up a flat loop with one start straight and ordinary straights and curves. Omit jumps, Power Zones, crossings and bridges. Try one car first.
-2. Press **Triangle** or **S** to find nearby vehicles. Select a car with the D-pad and press **Cross** to connect. Wait for Ready. The keyboard simulator connects its first vehicle automatically.
-3. Check the map in the lobby. If it matches your track and direction, skip the scan. Otherwise, put only the scout on the start straight a little before the stripe, facing from code 34 toward 33. Press **Square** or **T** to set up the scan. **Cross** or **Return** starts automatic movement. Keep clear until the scout stops. Check the layout and direction.
-4. Trackside saves a verified map for every driver, including drivers who join later. It survives rematches, Home and app restarts in the same installation. To replace it after a layout or direction change, use **Rescan track** or **Square** with one connected scout and confirm again. A failed or cancelled scan keeps the last good map. The simulator and real cars use separate maps in the local `.trackside/` folder.
+2. Complete the [track check](#check-the-track). One confirmed map works for every driver, including drivers who join later. Rematches keep the same map.
+3. If you reused the map, press **Triangle** or **S** to find vehicles. Select one with the D-pad and press **Cross** to connect. Wait for Ready. The keyboard simulator connects its first vehicle automatically.
 
 ### Line up and start
 
@@ -123,7 +139,7 @@ For a separate image or data export, substitute the actual CSV filename and a ne
 ./Trackside.command --report logs/trial.csv --analysis-output logs/trial-analysis
 ```
 
-Reports run offline. The text includes all vehicles, the ordered track, elapsed line and confirmation times, and crossings held for review. The PNG shows the vehicle with the most supported circuits. A free-drive capture needs a complete clean circuit starting at the start straight to establish its map. Scan and lineup stops are excluded from circuit counts. Practice circuits are shown separately from any race result.
+Reports run offline. The text includes all vehicles, the ordered track, elapsed line and confirmation times, and crossings held for review. The PNG shows the vehicle with the most supported circuits. Older free-drive captures without a saved map need a complete clean circuit starting at the start straight to establish the map. Scan and lineup stops are excluded from circuit counts. Practice circuits are shown separately from any race result.
 
 ## Controls
 
@@ -135,7 +151,8 @@ Trackside shows the four face buttons as colored symbols in circles. Look for a 
 | --- | --- | --- |
 | Find nearby vehicles | Triangle | S |
 | Switch lineup method before anyone is ready | L1 | L |
-| Set up a track scan in Race | Square, then Cross to move | T, then Return in demo |
+| Accept the displayed track | Cross | Return |
+| Review a track scan, then start movement | Square, then Cross | T, then Return in keyboard practice or Calibration |
 | Select an available vehicle | D-pad up / down | Up / Down in demo |
 | Connect and flash lights | Cross | Return in demo |
 | Enable driving after Ready | Cross with triggers released | Return with arrows released in demo |

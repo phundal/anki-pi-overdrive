@@ -9,6 +9,7 @@ from overdrive.console import Console
 from overdrive.drive import Drive
 from overdrive.simulator import Simulator, fleet
 from overdrive.session import Recorder, summarize
+from tests import confirm_map
 
 
 async def until(condition, timeout=2.5):
@@ -20,6 +21,7 @@ async def until(condition, timeout=2.5):
 class DriveTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.c = Console(demo=True)
+        confirm_map(self.c)
         self.p = self.c.players[0]
         self.addAsyncCleanup(self.c.shutdown)
 
@@ -64,6 +66,7 @@ class DriveTests(unittest.IsolatedAsyncioTestCase):
         for limit, accel in ((500, 750), (650, 975), (800, 1200)):
             with self.subTest(limit=limit):
                 c = Console(True, speed_limit=limit)
+                confirm_map(c)
                 self.addAsyncCleanup(c.shutdown)
                 p = c.players[0]
                 c.choose(p)

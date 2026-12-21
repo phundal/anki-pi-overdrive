@@ -223,10 +223,8 @@ class Display:
             pg.draw.circle(s, DIM, (162,323), 4)
             title = "Scanning…" if console.scanner else "No vehicles yet"
             text(s, title, 65, 428, 23, TEXT, "bold")
-            text(s, "Wake a vehicle and click" if console.calibrate else "Wake a vehicle and press S",
-                 65, 469, 19, MUTED)
-            text(s, "Find cars to scan nearby." if console.calibrate else "to scan for it nearby.",
-                 65, 496, 19, MUTED)
+            text(s, "Wake a vehicle and choose", 65, 469, 19, MUTED)
+            text(s, "Cars or press S to find it.", 65, 496, 19, MUTED)
             return
         start = max(0, min(player.cursor-5, len(console.cars)-11))
         for row, car in enumerate(console.cars[start:start+11]):
@@ -250,7 +248,11 @@ class Display:
 
     def details(self, c, p, now):
         s = self.canvas
-        if c.calibrate and c.race.phase in ("Lobby", "Test setup", "Scan setup"):
+        if c.track_step:
+            from .track_view import panel
+            panel(self, c, p, now)
+            return
+        if c.calibrate and c.race.phase in ("Lobby", "Test setup"):
             from .calibration_view import lobby, review
             if c.race.phase == "Lobby":
                 lobby(self, c, p)
@@ -272,6 +274,8 @@ class Display:
             self.distance += min(0.1, now-self.previous) * measured * .46
         self.previous = now
         tag(s, f"PLAYER {p.number}   /   " + ("TRUCK" if car and car.truck else "CAR" if car else "SETUP"), 440, 125, accent)
+        if not c.race and c.stopped:
+            self.button("Track map", 677, 113, 115, "track", SUB, MINT)
         text(s, car.name if car else ("Race" if c.race else "Free drive"),
              438, 151, 38, TEXT, "bold", limit=365)
         if not car:
@@ -329,7 +333,9 @@ class Display:
             detail = d.label if d else ("Select with D-pad" if player.pad else "Connect via USB")
             if console.calibrate and not d:
                 detail = "" if unused else f"Key {i+1} to select"
-            if console.race and d and d.ready:
+            if console.track_step and d and d.ready:
+                detail = console.mapper.status(player) if console.mapper.phase != "Lobby" else d.label
+            elif console.race and d and d.ready:
                 detail = console.race.status(player)
             elif d and d.armed:
                 detail = f"{d.target} mm/s target"
@@ -342,7 +348,10 @@ class Display:
         self.sliders.clear()
         emblem(s)
         text(s, "TRACKSIDE", 90, 23, 29, TEXT, "bold")
-        if c.calibrate:
+        if c.track_step:
+            mode = "CALIBRATION" if c.calibrate else "RACE" if c.race else "FREE DRIVE"
+            tag(s, f" /  {mode}   ·   TRACK CHECK", 267, 31, MINT)
+        elif c.calibrate:
             tag(s, f" /  CALIBRATION   ·   {c.race.phase.upper()}", 267, 31, MINT)
         elif c.race:
             tag(s, f" /  {c.race.phase.upper()}   ·   {c.race.laps} LAP" + ("S" if c.race.laps != 1 else ""),
@@ -353,7 +362,7 @@ class Display:
         badge = "SIMULATOR" if c.demo else "BLUETOOTH LE"
         pg.draw.circle(s, AMBER if c.demo else MINT, (747, 42), 5)
         tag(s, badge, 762, 33, AMBER if c.demo else MINT)
-        self.button("S   Cars" if c.race else "S   Scan", 901, 21, 104, "scan")
+        self.button("S   Cars", 901, 21, 104, "scan")
         self.button("F   TV", 1017, 21, 82, "tv")
         self.button("Space   Stop", 1111, 21, 137, "stop", "#48272d", "#ffaaa2")
         box(s, 32, 81, 1216, 1, BORDER, 0)
@@ -364,6 +373,10 @@ class Display:
         box(s, 32, 670, 1216, 58, SUB, 10)
         d = p.drive
         warn = c.warning and (monotonic() - c.message_time < 6 or not d)
+        if c.track_step:
+            from .track_view import instructions
+            instructions(self, c, p, warn)
+            return s
         if c.race and c.race.phase != "Lobby":
             warn = c.warning and monotonic() - c.message_time < 2
             hint = c.message if warn else c.race.hint(p)

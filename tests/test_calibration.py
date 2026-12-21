@@ -11,6 +11,7 @@ from overdrive.discovery import Vehicle
 from overdrive.drive import Drive
 from overdrive.replay import reconstruct
 from overdrive.track import Pass
+from tests import confirm_map
 from tests.test_mapping import SIX, make_map
 from tests.test_race import boundary, code
 
@@ -55,6 +56,8 @@ class CalibrationTests(unittest.TestCase):
         return p
 
     def start(self):
+        if self.c.track_step:
+            confirm_map(self.c)
         self.c.command(self.p, "prepare")
         self.assertEqual(self.r.phase, "Test setup")
         self.assertFalse(self.p.drive.armed)
@@ -157,7 +160,7 @@ class CalibrationTests(unittest.TestCase):
             self.frame(code(piece) + boundary(piece))
         self.frame(code(33))
         self.assertEqual(self.r.entries[1].laps, 0)
-        self.assertIsNone(self.r.track)
+        self.assertEqual(self.r.track, make_map())
         self.lap()
         self.frame(code(33))
         self.assertEqual(self.r.entries[1].laps, 1)
@@ -184,7 +187,7 @@ class CalibrationTests(unittest.TestCase):
             self.assertEqual([a["boundaries"] for a in attempts], ["0", "1"])
             self.assertIn("Trial 2", r.summary())
 
-    def test_solo_learns_route_counts_only_confirmed_and_exports(self):
+    def test_solo_uses_verified_route_counts_only_confirmed_and_exports(self):
         self.start()
         self.lap()
         self.c.command(self.p, "mark")
@@ -252,7 +255,9 @@ class CalibrationTests(unittest.TestCase):
         self.assertTrue(all(p.drive.need_stop for p in self.r.drivers))
 
     def test_partial_mapping_error_is_recorded(self):
-        self.start()
+        self.c.command(self.p, "map")
+        self.c.command(self.p, "confirm")
+        self.assertEqual(self.r.phase, "Scanning")
         self.frame(code(33))
         self.frame(boundary(33))
         self.frame(code(17))
@@ -294,6 +299,7 @@ class CalibrationTests(unittest.TestCase):
         self.assertTrue(self.p.drive.need_stop)
 
     def test_logging_failure_prevents_motion_and_stops_running_vehicle(self):
+        confirm_map(self.c)
         self.log.failed = True
         self.c.command(self.p, "prepare")
         self.assertEqual(self.r.phase, "Lobby")

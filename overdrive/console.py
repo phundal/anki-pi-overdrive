@@ -61,27 +61,60 @@ class Console:
             self.focus.pad = "Keyboard"
         if demo:
             self.cars = simulator.fleet()
-        self.store = TrackStore(storage, demo) if storage is not None and self.race else None
+        # Free drive uses the same scout and scan watchdogs, without race rules
+        # once the driver has confirmed the map.
+        self.mapper = self.race or Race(self)
+        self.store = TrackStore(storage, demo) if storage is not None else None
+        self.new_scan = False
         self.pending_map = None
         if self.store:
             try:
-                self.race.track = self.store.load()
+                self.mapper.track = self.store.load()
             except (ValueError, OSError, RecursionError):
-                self.tell("Could not read the saved track. Scan the circuit before racing.", True)
-            if self.race.track and self.trace:
-                self.trace("", "saved_track", encode(self.race.track, self.store.source))
-            if not calibrate:
+                self.tell("Could not read the saved track. Scan the circuit to continue.", True)
+            if self.mapper.track and self.trace:
+                self.trace("", "saved_track", encode(self.mapper.track, self.store.source))
+            if race and not calibrate:
                 try:
                     self.race.bumpers = self.store.load_bumpers()
                 except (ValueError, OSError, RecursionError):
                     self.tell("Could not read bumper settings. Using the default for each vehicle.", True)
+        self.track_step = "review" if self.mapper.track else "scout"
+
+    @property
+    def stopped(self):
+        return all(not p.drive or not (p.drive.armed or p.drive.need_stop) for p in self.players)
+
+    def review_track(self):
+        if self.mapper.phase == "Lobby" and not self.mapper.entries and self.stopped:
+            self.track_step = "review" if self.mapper.track else "scout"
+            self.warning = False
+
+    def accept_track(self):
+        if (self.track_step != "review" or self.mapper.phase != "Lobby" or
+                not self.mapper.track or not self.stopped):
+            return
+        if self.new_scan and self.store:
+            self.pending_map = self.mapper.track
+        self.new_scan = False
+        self.track_step = None
+        self.tell("Track confirmed. Vehicles remain disarmed.")
+
+    def request_map(self, p):
+        if not p.drive and self.mapper.phase == "Lobby" and not self.mapper.entries and self.stopped:
+            self.track_step = "scout"
+            self.tell("Choose one vehicle to scan the track.")
+            return
+        self.mapper.request_scan(p)
+        if self.mapper.phase == "Scan setup":
+            self.track_step = "review" if self.mapper.track else "scout"
 
     def learned(self, circuit, tag):
-        self.race.track = circuit
+        self.mapper.track = circuit
+        self.new_scan = True
+        self.track_step = "review"
         if self.trace:
             self.trace(tag, "map", circuit.description)
-        if self.store:
-            self.pending_map = circuit
 
     def save_track(self):
         # Keep disk I/O off the vehicle notification and braking paths.
@@ -123,16 +156,17 @@ class Console:
         return next((p for p in self.players if p.drive and p.drive.vehicle.key == vehicle.key), None)
 
     def stop_all(self, reason=None):
-        if self.trace and self.race and self.race.phase == "Scanning":
-            scout = self.players[self.race.scout - 1]
+        if self.trace and self.mapper.phase == "Scanning":
+            scout = self.players[self.mapper.scout - 1]
             if scout.drive:
                 self.trace(scout.drive.vehicle.tag, "trial_end", reason or "Scan stopped by operator.")
         if self.calibrate:
             reason = reason or "Test stopped. Check all vehicles before starting again."
             self.race.cancel(reason)
-        elif self.race:
-            self.race.reset()
-            reason = reason or "Race stopped. Check all vehicles before lining up again."
+        else:
+            self.mapper.reset()
+            if self.race and not self.track_step:
+                reason = reason or "Race stopped. Check all vehicles before lining up again."
         for player in self.players:
             if player.drive:
                 player.drive.stop()
@@ -174,13 +208,17 @@ class Console:
             self.race.confirm(player)
             return
         if player.drive:
-            if self.race:
+            if self.mapper.phase == "Scan setup":
+                self.mapper.confirm(player)
+            elif self.track_step:
+                self.tell("Scan the track or confirm the displayed layout first.", True)
+            elif self.race:
                 self.race.confirm(player)
             elif not player.drive.armed:
                 error = player.drive.arm()
                 self.tell(error or f"Player {player.number} enabled. Use the triggers to drive.", bool(error))
             return
-        if self.race and self.race.phase != "Lobby":
+        if self.mapper.phase != "Lobby":
             self.tell("Wait until the lobby to select another vehicle.", True)
             return
         if not self.cars:
@@ -201,10 +239,9 @@ class Console:
             from bleak import BleakClient
             factory = BleakClient
         drive = Drive(vehicle, self.stop_all, self.trace, speed_limit=self.speed_limit)
-        if self.race:
-            drive.on_position = lambda t: self.race.position(player, t)
-            drive.on_transition = lambda t: self.race.transition(player, t)
-            drive.on_position_timeout = self.race.navigation_error
+        drive.on_position = lambda t: self.mapper.position(player, t)
+        drive.on_transition = lambda t: self.mapper.transition(player, t)
+        drive.on_position_timeout = self.mapper.navigation_error
         if self.trace:
             self.trace(vehicle.tag, "claim", f"P{player.number} {vehicle.name}")
         player.drive = drive
@@ -218,6 +255,17 @@ class Console:
             self.trace(drive.vehicle.tag if drive else "", "button", f"P{p.number} {action}")
         if action == "stop":
             self.stop_all()
+        elif action == "map":
+            self.request_map(p)
+        elif action == "track":
+            self.review_track()
+        elif action == "back" and self.mapper.phase == "Scan setup":
+            self.mapper.reset()
+            self.review_track()
+        elif action == "confirm" and self.track_step == "review" and self.mapper.phase == "Lobby":
+            self.accept_track()
+        elif self.track_step and action in ("left", "right", "field", "defaults", "prepare", "lineup"):
+            return
         elif self.calibrate and action in ("left", "right", "field", "defaults"):
             self.race.settings(action)
         elif action == "back" and self.calibrate:
@@ -230,12 +278,10 @@ class Console:
             self.scan()
         elif action == "lineup" and self.race and not self.calibrate:
             self.race.toggle_lineup()
-        elif action == "map" and self.race:
-            self.race.request_scan(p)
         elif action == "confirm":
             self.choose(p)
         elif action == "release" and drive:
-            if self.race:
+            if self.race or self.track_step:
                 self.stop_all("Vehicle released. Ready up again.")
             drive.close()
             self.tell(f"Releasing {drive.vehicle.name}…")
@@ -261,12 +307,11 @@ class Console:
                 elif not p.drive.error:
                     self.tell("Vehicle released. Select a vehicle or rescan.")
                 p.drive = p.task = None
-        if self.race:
-            self.race.poll()
+        self.mapper.poll()
         self.save_track()
 
     async def shutdown(self):
-        if self.calibrate and self.race.phase in ("Scanning", "Sampling"):
+        if self.mapper.phase in ("Scanning", "Sampling"):
             self.stop_all("Session closed by operator.")
         tasks = []
         if self.scanner:

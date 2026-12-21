@@ -150,6 +150,12 @@ class Inputs:
                 self.console.stop_all()
             elif event.key == pg.K_s:
                 self.console.scan()
+            elif (self.active and event.key == pg.K_RETURN and self.console.track_step == "review"
+                  and self.console.mapper.phase == "Lobby"):
+                self.console.accept_track()
+            elif self.active and event.key == pg.K_t and self.console.track_step:
+                c = self.console
+                c.command(c.players[0] if c.keyboard else c.focus, "map")
             elif event.key == pg.K_l and self.active and self.console.race and not self.console.calibrate:
                 self.console.command(self.console.focus, "lineup")
             elif self.console.calibrate and self.active:
@@ -197,12 +203,12 @@ class Inputs:
             return
         if event.type == pg.MOUSEBUTTONUP:
             pressed, self.pressed = self.pressed, None
-            if not pressed or pressed != hit or not c.calibrate:
+            if not pressed or pressed != hit:
                 return
-            if hit == "start_run" and c.race.phase == "Test setup":
+            if hit == "start_run" and c.calibrate and c.race.phase == "Test setup":
                 c.command(c.focus, "confirm")
-            elif hit == "start_scan" and c.race.phase == "Scan setup":
-                c.command(c.players[c.race.scout-1], "confirm")
+            elif hit == "start_scan" and c.mapper.phase == "Scan setup":
+                c.command(c.players[c.mapper.scout-1], "confirm")
             return
         if not down:
             return
@@ -210,8 +216,14 @@ class Inputs:
             return hit
         if hit == "scan":
             c.scan()
-        elif hit in ("lineup", "map") and c.race and not c.calibrate:
+        elif hit == "use_track":
+            c.accept_track()
+        elif hit in ("start_run", "start_scan"):
+            self.pressed = hit
+        elif hit in ("map", "track", "back", "release", "lineup"):
             c.command(c.focus, hit)
+        elif hit == "connect" and c.mapper.phase == "Lobby" and not c.focus.drive:
+            c.command(c.focus, "confirm")
         elif hit in ("earlier", "later") and c.race and not c.calibrate:
             c.race.adjust_bumper(c.focus, earlier=hit == "earlier")
         elif isinstance(hit, tuple):
@@ -223,13 +235,8 @@ class Inputs:
                 c.warning = False
             elif c.calibrate and action in ("field", "step"):
                 c.race.set_value(value, getattr(c.race, value) + (rest[0] if rest else 0))
-        elif c.calibrate:
-            if hit in ("start_run", "start_scan"):
-                self.pressed = hit
-            elif hit == "connect" and c.race.phase == "Lobby" and not c.focus.drive:
-                c.command(c.focus, "confirm")
-            elif hit in ("back", "defaults", "mark", "map", "release", "prepare"):
-                c.command(c.focus, hit)
+        elif c.calibrate and hit in ("defaults", "mark", "prepare"):
+            c.command(c.focus, hit)
 
     def close(self):
         for pad, _, _ in self.pads.values():

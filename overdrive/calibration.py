@@ -88,8 +88,8 @@ class Calibration(Race):
                            or p.drive.armed for p in cars):
             self.c.tell("Connect the test vehicles and wait for them to stop.", True)
             return
-        if len(cars) > 1 and not self.track:
-            self.c.tell("Choose Map track with only the scout on the track.", True)
+        if self.c.track_step or not self.track:
+            self.c.tell("Scan and confirm the track before calibration.", True)
             return
         if not self.recording:
             self.c.tell("Recording unavailable. Check disk space and restart.", True)
@@ -182,8 +182,6 @@ class Calibration(Race):
             return
         if not crossing:
             return
-        if self.track is None:
-            self.c.learned(nav.circuit, d.vehicle.tag)
         e.laps += 1
         e.recovered += int(crossing.evidence != "optical")
         self.last_line[p.number] = crossing.at
@@ -253,9 +251,7 @@ class Calibration(Race):
 
     def hint(self, p):
         if self.phase == "Lobby":
-            if self.track:
-                return "Using the shared track. Choose Rescan track if the layout or direction changed."
-            return "A solo run learns the route. For multiple cars, map the track with one car first."
+            return "Using the confirmed track. Choose Track map to check the layout or rescan."
         if self.phase == "Test setup":
             n = len(self.roster)
             return (f"{n} car{'s' if n != 1 else ''} · {self.laps} lap{'s' if self.laps != 1 else ''} at {self.speed} mm/s. "

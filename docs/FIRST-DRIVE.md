@@ -8,16 +8,18 @@
 - [ ] Record the model and macOS version. Prefer 12.7.6 on Monterey. [Bleak documents scanning issues on 12.0–12.2](https://bleak.readthedocs.io/en/stable/troubleshooting.html). Trackside adds a service filter on those releases.
 - [ ] Build a flat [MicroLoop](https://support.anki.bot/article/243-the-modular-track) with the start/finish piece, one straight opposite it and two curves at each end. Use the floor with clear space around the loop. Omit the Power Zone and jumps.
 - [ ] Keep other vehicles asleep. Close phone apps that might connect to the vehicle. Plug a DualShock 4 directly into USB using a **data** cable. Use a powered data hub later for four controllers.
-- [ ] Double-click **Trackside.command**. To test the pad first, choose **Free drive → Simulator → Controllers only → Open free drive**. Verify R2, L2 and the D-pad against a simulated car. Press **Esc** to return Home.
+- [ ] Double-click **Trackside.command**. To test the pad first, choose **Free drive → Simulator → Controllers only → Open free drive**. Complete the [track check](../README.md#check-the-track) and verify R2, L2 and the D-pad against a simulated car. Press **Esc** to return Home.
 - [ ] Choose **Free drive → Real cars**, select **500** under **Top speed (mm/s)** for this first check, then click **Open free drive**. Look for a **PAD** slot. Wake the vehicle off its charger, position it on a straight and press **S**. Allow Bluetooth access to the launcher if macOS asks. On Monterey, review System Preferences → Security & Privacy → Privacy → Bluetooth. Relaunch if needed.
 
 ## Check one vehicle
 
 | Check | What you should see |
 | --- | --- |
+| Saved track | If a map appears, verify its shape, stripe and direction. Choose **Use this track** if it matches or **Rescan track** if it changed. |
 | Discovery | Within about five seconds the garage lists the vehicle. Select it with D-pad up/down. |
 | Connection | Press Cross once. Confirm the chosen vehicle flashes if supported. Wait for **Ready**, a firmware number and a plausible battery voltage. Check both trigger bars before enabling movement. |
-| First motion | Release the triggers and press Cross again. Gently squeeze R2. Compare the target with measured speed. Look for increasing report count, piece changes and a lane reading. |
+| Track scan | With no matching saved track, put only the scout just before the stripe. Click **Review scan**. Clear the loop and choose **Start scan**. Watch the map build, verify that the car stops and choose **Use this track** if the map matches. |
+| First manual drive | Release the triggers and press Cross again. Gently squeeze R2. Compare the target with measured speed. Look for increasing report count, piece changes and a lane reading. |
 | Braking | Keep R2 lightly squeezed and press L2. The target drops to zero and the vehicle should stop. Release R2 first. |
 | Steering | Resume slowly in an interior lane. Tap left once on a straight, wait for the vehicle to settle, then tap right. Compare the actual moves with the highlighted lane. Stop if the direction is wrong. |
 | Stop and reconnect | Press Options or Space. Verify a physical stop and that R2 alone cannot restart it. Press Circle to release, then Cross to connect again. Require a separate Cross press with triggers at rest to drive. |
@@ -39,8 +41,8 @@ With one charged car, select **650** on Home and repeat the Free drive checks. E
 
 ## Check the start line with a single vehicle
 
-1. From Home choose **Race → Real cars**, set **Scored laps** to 3, select **Formation Lap** for this baseline and click **Open race lobby**. Put only the test vehicle on the track, just before the stripe. Use Triangle to find it, select it with the D-pad and press Cross to connect.
-2. Press Square. With the track clear and triggers released, press Cross to start the scan. For the small oval, verify six physical pieces, the straight opposite the stripe and four turns in the correct direction. Confirm it stops. A map error or missed code should stop the test. Check placement and repeat the scan if needed.
+1. From Home choose **Race → Real cars**, set **Scored laps** to 3, select **Formation Lap** for this baseline and click **Open race lobby**. Put only the test vehicle on the track, just before the stripe.
+2. Check the saved map from Free drive. For the small oval, verify six physical pieces, the straight opposite the stripe and four turns in the correct direction. Choose **Use this track** if it matches. Otherwise follow the track scan steps above. Use Triangle to find the vehicle and Cross to connect if needed.
 3. Stage just before the stripe. Cross starts the formation lap immediately for one player. Check that the car slows on return. Once stopped, compare the front bumper with the near edge of the stripe. Choose **Earlier** if it went too far or **Later** if it stopped short. Each press changes the next lineup by 5 mm for this vehicle. Align by hand for this start if needed. If position or lane is wrong on screen, use Space to cancel and retry.
 4. When stationary and aligned, press Cross. Hold off until GO. Verify the initial departure shows zero laps. Count each return by eye and compare it to the screen. After three circuits check the winner and physical stop. Return **Home** and compare **Reports → Real cars → View reports** with the manual tally. Record any delayed or missing lap.
 5. Return to the lobby and select **Quick Lineup**. Confirm the map is still available. Place the car on the opposite straight, press Cross to ready up and verify it stops at the next stripe without an extra lap. Check the countdown still needs confirmation and the score remains zero at GO. Return Home and reopen Race to check map retention.

@@ -78,8 +78,7 @@ def lobby(view, c, p):
         text(s, "Wake the car and remove it from the charger.", 441, 384, 17, MUTED)
     count = len(r.drivers)
     tag(s, f"{count} CONNECTED", 1107, 354, MINT if count else MUTED)
-    status = f"{len(r.track.tiles)} pieces mapped" if r.track else (
-        "Map before a group run" if count > 1 else "Solo run learns the track")
+    status = f"{len(r.track.tiles)} pieces confirmed"
     text(s, status, 1219, 384, 17, MUTED, right=True)
     box(s, 440, 423, 780, 1, BORDER, 0)
     if d:
@@ -89,15 +88,15 @@ def lobby(view, c, p):
                 enabled=not c.scanner and not c.owner(car) and not car.charging)
     else:
         control(view, "Find cars", 440, 448, 162, "scan", enabled=not c.scanner)
-    control(view, "Rescan track" if r.track else "Map track", 615, 448, 162, "map", enabled=bool(ready))
-    review = count > 0 and (count == 1 or r.track) and all(
+    control(view, "Track map", 615, 448, 162, "track", enabled=c.stopped)
+    review = count > 0 and all(
         q.drive.ready and not (q.drive.armed or q.drive.closing or q.drive.need_stop or q.drive.lost)
         for q in r.drivers)
     control(view, "Review run", 1015, 448, 205, "prepare", MINT, BG, enabled=review)
 
 
 def review(view, c):
-    s, r = view.canvas, c.race
+    s, r = view.canvas, c.mapper
     scan = r.phase == "Scan setup"
     cars = [c.players[r.scout-1]] if scan else r.drivers
     box(s, 413, 98, 835, 419, CARD)
@@ -111,15 +110,13 @@ def review(view, c):
         y = 247 + i*39
         tag(s, f"P{q.number}", 442, y+3, COLORS[q.number-1])
         text(s, q.drive.vehicle.name, 490, y, 19, TEXT, "bold", limit=260)
-    if r.track and not scan:
+    if not scan:
         from .map_view import draw_map
         draw_map(s, pg.Rect(829,182,390,225), r.track.tiles)
     else:
         tag(s, "BEFORE MOVING", 862, 208, AMBER)
-        lines = (["Only the scout on the track.", "Place it just before the stripe.",
-                  "It will stop after the scan."] if scan else
-                 ["Place the car before the stripe.", "The first lap maps the track.",
-                  "Mark each return with its number."])
+        lines = ["Only the scout on the track.", "Place it just before the stripe.",
+                 "It will stop after the scan."]
         for i, line in enumerate(lines):
             text(s, line, 862, 250+i*35, 18, TEXT)
     box(s, 440, 423, 780, 1, BORDER, 0)

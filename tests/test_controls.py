@@ -15,6 +15,7 @@ from overdrive.__main__ import window
 from overdrive.console import Console
 from overdrive.inputs import Inputs, trigger
 from overdrive.display import Display, SIZE, font
+from tests import confirm_map
 
 LIBRARY = Path(pg.__file__).parent / ".dylibs/libSDL2-2.0.0.dylib"
 
@@ -65,6 +66,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         pg.display.set_mode(SIZE)
         log = []
         c = Console(True, lambda *row: log.append(row), calibrate=True)
+        confirm_map(c)
         controls = Inputs(c)
 
         def tap(key):
@@ -106,6 +108,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         pg.display.set_mode(SIZE)
         log = []
         c = Console(True, lambda *row: log.append(row), calibrate=True)
+        confirm_map(c)
         controls, view = Inputs(c), Display()
         # Deliberately offset and scale the TV viewport.
         screen = pg.Rect(75, 50, 640, 400)
@@ -139,9 +142,11 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
                 while not c.focus.drive.ready:
                     await asyncio.sleep(.01)
             controls.sample()
+            click("track")
             click("map")
             self.assertEqual(r.phase, "Scan setup")
             click("back")
+            click("use_track")
             click("prepare")
             d = c.focus.drive
             self.assertFalse(d.armed)
@@ -178,6 +183,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         pg.display.init()
         pg.display.set_mode(SIZE)
         c = Console(True, calibrate=True)
+        confirm_map(c)
         controls = Inputs(c)
         try:
             for key in (pg.K_LEFT, pg.K_TAB, pg.K_LEFT):
@@ -205,6 +211,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
         pg.display.init()
         pg.display.set_mode((500, 310))
         c = Console(True, pads_only=True, speed_limit=500)
+        confirm_map(c)
         controls = Inputs(c)
         virtual = []
 

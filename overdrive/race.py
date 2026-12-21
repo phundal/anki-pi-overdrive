@@ -166,8 +166,8 @@ class Race:
             self.c.tell(f"P{p.number} confirmed at the start line.")
             return
 
-        if not self.track:
-            self.c.tell("Scan the circuit first. Press Square on the controller or T in keyboard demo.", True)
+        if self.c.track_step or not self.track:
+            self.c.tell("Scan and confirm the track before lining up.", True)
             return
         course = QuickLineup(self.track) if self.quick else Navigator(self.track, staged=True, park=True)
         self.entries[p.number] = Entry(course)
@@ -291,7 +291,7 @@ class Race:
                     p.drive.stop()
                     self.c.learned(nav.circuit, p.drive.vehicle.tag)
                     self.reset()
-                    self.change("Lobby", f"Mapped {len(self.track.tiles)} pieces. Set the starting lanes.")
+                    self.change("Lobby", f"Mapped {len(self.track.tiles)} pieces. Verify the layout and direction.")
                     return
                 self._park(p, entry, crossing.evidence)
                 return

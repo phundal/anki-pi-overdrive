@@ -8,6 +8,7 @@ from overdrive.console import Console
 from overdrive.discovery import Vehicle
 from overdrive.drive import Drive
 from overdrive.track import Navigator, Circuit, Section
+from tests import confirm_map
 
 LOOP = (33, 17, 18, 36, 20, 23, 34, 33)
 MAP = Circuit(tuple(Section(p, k) for p, k in zip(LOOP, "FLLSLLA")))
@@ -58,7 +59,7 @@ class RaceTests(unittest.TestCase):
     def setUp(self):
         self.c = Console(race=True, laps=1)
         self.r = self.c.race
-        self.r.track = MAP
+        confirm_map(self.c, MAP)
         self.p1 = self.player(8)
 
     def player(self, model):

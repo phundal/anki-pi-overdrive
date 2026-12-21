@@ -9,6 +9,7 @@ from overdrive.drive import Drive, CRAWL_SPEED
 from overdrive.race import Entry
 from overdrive.replay import Replay
 from overdrive.track import Navigator
+from tests import confirm_map
 from tests.test_mapping import make_map, run
 from tests.test_race import boundary, code
 
@@ -22,7 +23,7 @@ class RecoveryTests(unittest.TestCase):
         self.c = Console(race=True, quick=True, speed_limit=wire.MAX_SPEED,
                          trace=lambda *r: self.rows.append((self.now, *r)))
         self.r = self.c.race
-        self.r.track = make_map()
+        confirm_map(self.c)
         self.p = self.c.attach("Mock")
         self.d = d = self.p.drive = Drive(Vehicle("test", 12, None), self.c.stop_all, self.c.trace,
                                           speed_limit=self.c.speed_limit)

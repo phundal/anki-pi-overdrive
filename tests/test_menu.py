@@ -20,6 +20,8 @@ from overdrive.inputs import Inputs
 from overdrive.menu import Menu
 from overdrive.reports import Reports
 from overdrive.session import Recorder
+from overdrive.saved_track import TrackStore
+from tests import confirm_map
 from tests.test_mapping import make_map
 
 
@@ -40,6 +42,7 @@ class MenuTests(unittest.TestCase):
             self.menu.draw(self.view, 1)
             self.assertEqual([call.args[0] for call in draw.call_args_list], ["Cross", "Circle"])
             c = Console(race=True)
+            confirm_map(c)
             c.attach("DualShock 4")
             draw.reset_mock()
             self.view.draw(c)
@@ -138,7 +141,7 @@ class MenuTests(unittest.TestCase):
                         self.view, viewport)
         self.assertFalse(self.menu.quick)
         c = Console(True, race=True, quick=self.menu.quick)
-        c.race.track = make_map()
+        confirm_map(c)
         controls = Inputs(c)
         try:
             self.view.draw(c)
@@ -154,7 +157,7 @@ class MenuTests(unittest.TestCase):
 
     def test_bumper_buttons_adjust_only_the_selected_car(self):
         c = Console(True, race=True, quick=True)
-        c.race.track = make_map()
+        confirm_map(c)
         p = c.focus
         p.drive = Drive(c.cars[0], c.stop_all)
         p.drive.ready = True
@@ -243,12 +246,14 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(sessions)
             self.assertFalse(Path("logs").exists())
             screen = pg.display.get_surface()
+            TrackStore(".trackside", True).save(make_map())
             keys(pg.K_DOWN, pg.K_DOWN, pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN, pg.K_RETURN)
             await until(lambda: sessions)
             c = sessions[0]
             self.assertTrue(c.calibrate and c.demo)
             self.assertIsNone(c.focus.drive)
-            keys(pg.K_LEFT, pg.K_RETURN)
+            self.assertEqual(c.track_step, "review")
+            keys(pg.K_RETURN, pg.K_LEFT, pg.K_RETURN)
             await until(lambda: c.focus.drive and c.focus.drive.ready)
             driver = c.focus.drive
             self.assertFalse(driver.armed)
@@ -271,6 +276,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             await until(lambda: len(sessions) == 2)
             race = sessions[1]
             self.assertFalse(race.demo)
+            self.assertEqual(race.track_step, "scout")
             self.assertEqual(race.race.laps, 4)
             self.assertEqual(race.speed_limit, 800)
             self.assertTrue(race.race.quick)
@@ -284,6 +290,9 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             free = sessions[2]
             self.assertIsNone(free.race)
             self.assertTrue(free.demo)
+            self.assertEqual(free.track_step, "review")
+            keys(pg.K_RETURN)
+            await until(lambda: free.track_step is None)
             self.assertEqual(free.players[0].drive.speed_limit, 800)
             self.assertFalse(free.players[0].drive.armed)
             viewport = pg.Rect((0, 0), SIZE).fit(screen.get_rect())

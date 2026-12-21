@@ -13,6 +13,7 @@ from overdrive.drive import Drive
 from overdrive.replay import reconstruct
 from overdrive.saved_track import TrackStore, encode
 from overdrive.track import Circuit, Navigator, QuickLineup, Section, wheel_kind
+from tests import confirm_map
 from tests.test_mapping import SIX, EIGHT, make_map, sequence, run
 from tests.test_race import code, boundary
 
@@ -83,7 +84,7 @@ class LineupTests(unittest.TestCase):
     def setUp(self):
         self.c = Console(race=True, laps=1, quick=True)
         self.r = self.c.race
-        self.r.track = make_map()
+        confirm_map(self.c)
         self.p = self.add(8)
 
     def add(self, model):
@@ -198,6 +199,9 @@ class LineupTests(unittest.TestCase):
             self.assertEqual(self.c.store.load(), make_map())
             self.p.drive.need_stop = False
             self.c.poll()
+            self.assertEqual(self.c.store.load(), make_map())
+            self.c.accept_track()
+            self.c.poll()
             self.assertEqual(self.c.store.load(), make_map(EIGHT))
 
     def test_guard_against_lane_conflict_drift_braking_and_stale_readings(self):
@@ -254,6 +258,7 @@ class SavedTrackTests(unittest.TestCase):
             c = Console(race=True, quick=True, storage=root)
             self.assertIsNone(c.race.track)
             c.learned(make_map(), "scout")
+            c.accept_track()
             c.poll()
             rows = [(0, "", "mode", "hardware")]
             new = Console(race=True, quick=True, storage=root, trace=lambda *r: rows.append((.01,*r)))
@@ -264,6 +269,7 @@ class SavedTrackTests(unittest.TestCase):
             new.race.reset()
             self.assertEqual(new.race.track, make_map())
             new.learned(make_map(EIGHT), "scout")
+            new.accept_track()
             new.poll()
             self.assertEqual(store.load(), make_map(EIGHT))
             rows.extend([(.1,"car","claim","P1 Test"), (.2,"","phase","Quick lineup"),
